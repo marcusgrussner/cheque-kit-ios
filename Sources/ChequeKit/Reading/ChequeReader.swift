@@ -126,4 +126,3 @@ public struct ChequeReader: Sendable {
         return context.makeImage() ?? image
     }
 }
-
