@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A DocC documentation catalog: a landing page that groups the API by task, and the articles "Reading a cheque photo" and "Verified and unverified readings".
 
+### Changed
+
+- `ChequeReader` reads faster: its skew search rotates only the bottom quarter of the cheque, converted to grey once, instead of the whole cheque in colour. On real cheques, a reading that finds no line takes about a fifth of the time, and a successful one about a third.
+
 ## [0.1.0] - 2026-10-29
 
 ### Added
