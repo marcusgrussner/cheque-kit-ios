@@ -72,6 +72,24 @@ struct ChequeReaderTests {
         }
     }
 
+    @Test("Keeps the whole CMC-7 line in the grey strip it rotates")
+    func keepsLineInStrip() throws {
+        // GIVEN
+        let specimen = SyntheticSpecimen.make()
+
+        // WHEN
+        let strip = ChequeReader.lineStrip(of: specimen)
+
+        // THEN
+        #expect(strip.width == specimen.width)
+        #expect(strip.height == specimen.height - specimen.height * 3 / 4)
+        #expect(strip.colorSpace?.model == .monochrome)
+        let image = GreyImage(strip)
+        let band = try #require(image.bandRows())
+        let digits = CMC7Decoder.text(bars: image.bars(in: band)).filter { $0.isASCII && $0.isNumber }
+        #expect(digits == Fixtures.specimenLine)
+    }
+
     @Test("Accepts a verified reading that a neighbouring angle confirms")
     func acceptsConfirmedReading() throws {
         // GIVEN

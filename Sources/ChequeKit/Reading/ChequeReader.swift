@@ -42,15 +42,40 @@ public struct ChequeReader: Sendable {
         let bounds = CGRect(x: 0, y: 0, width: corrected.width, height: corrected.height)
         let cheque =
             corrected.cropping(to: bounds.insetBy(dx: bounds.width / 100, dy: bounds.height / 100)) ?? corrected
+        let strip = Self.lineStrip(of: cheque)
 
         let reading = Self.agreedReading { tenths in
-            let image = GreyImage(Self.rotated(cheque, byDegrees: Double(tenths) / 10))
+            let image = GreyImage(Self.rotated(strip, byDegrees: Double(tenths) / 10))
             guard let band = image.bandRows() else { return nil }
             let digits = CMC7Decoder.text(bars: image.bars(in: band)).filter { $0.isASCII && $0.isNumber }
             return (try? CMC7Line(parsing: digits)).map { CMC7Reading(line: $0) }
         }
         guard let reading else { throw ReadError.lineNotFound }
         return reading
+    }
+
+    // MARK: - Line Strip
+
+    /// The bottom quarter of a straightened cheque, in grey: the part the skew search rotates.
+    ///
+    /// The CMC-7 line lies 4 to 7 mm above the bottom edge of a cheque 75 mm tall, so the bottom quarter holds it with
+    /// room for the 2° the search rotates by, which moves the ends of the line by under 4% of the cheque's height.
+    /// Rotating only this strip, converted to grey once, costs a fraction of rotating the whole cheque in colour at
+    /// each of the 41 angles.
+    ///
+    /// - Parameter cheque: A straightened image of a cheque, upright.
+    /// - Returns: The strip in a grey colour space, as wide as `cheque`.
+    static func lineStrip(of cheque: CGImage) -> CGImage {
+        let top = cheque.height * 3 / 4
+        let bottom =
+            cheque.cropping(to: CGRect(x: 0, y: top, width: cheque.width, height: cheque.height - top)) ?? cheque
+        guard
+            let context = CGContext(
+                data: nil, width: bottom.width, height: bottom.height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { return bottom }
+        context.draw(bottom, in: CGRect(x: 0, y: 0, width: bottom.width, height: bottom.height))
+        return context.makeImage() ?? bottom
     }
 
     // MARK: - Skew
@@ -101,3 +126,4 @@ public struct ChequeReader: Sendable {
         return context.makeImage() ?? image
     }
 }
+
