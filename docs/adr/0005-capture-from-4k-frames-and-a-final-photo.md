@@ -1,0 +1,13 @@
+# Capture from 4K video frames and take a photo once two frames agree
+
+A scan reads the front of the cheque from the frames of a 4K video stream, and takes a full-resolution photo for the capture once two consecutive frames give the same verified CMC-7 reading. Reading needs about 300 dpi across the cheque (ADR-0004): a 1080p frame is too coarse, while a 4K frame with the cheque filling most of its width gives over 400 dpi. Frames let the scan read continuously and capture without the user pressing a button; the photo then gives the host app a sharper, less compressed image than any frame. The reader is fast enough to read frames as they come, at about 45 ms for a frame it reads and about 500 ms for one it cannot, as measured on the evaluation's real cheques. A frame that arrives while the reader is busy is dropped rather than queued, so the preview never lags behind the camera. Two consecutive frames must agree on top of the neighbouring-angle confirmation of a single read, as ADR-0004 anticipated: each frame is one more chance for a misread to pass the check digits, and agreement across frames taken a moment apart makes a false accept far less likely for a delay of a fraction of a second. Capture-only alternatives were rejected: reading video frames alone delivers a noisier image, and a shutter button gives up the automatic capture that 0.5 promises. `DataScannerViewController` is not the baseline, since it needs iOS 16 and ChequeKit deploys to iOS 15 (ADR-0002).
+
+The capture engine lives in `ChequeKit` without any interface: it owns the camera, applies the agreement rule and the quality checks, and reports quality issues and the scan result. The ready-made screen lives in `ChequeKitUI` and only presents the engine. The engine takes its frames through a protocol, so its logic is tested with synthetic frames, as the simulator has no camera.
+
+## Consequences
+
+- A scan needs a device that records 4K video. Devices that cannot are reported as unsupported instead of reading at a resolution the decoder cannot handle.
+- The back of the cheque has no CMC-7 line: its capture is taken once the cheque is found and the image passes the quality checks, with no reading to agree on.
+- Quality checks, such as blur, brightness and how much of the frame the cheque fills, report quality issues to guide the user before a reading is attempted; how each is measured is left to the implementation and to the evaluation tool.
+- Frames and photos stay in memory. Camera permission and its usage description are the host app's, as with any app that uses the camera.
+- A host app with its own interface uses the engine alone; theming the ready-made screen is a later decision.
