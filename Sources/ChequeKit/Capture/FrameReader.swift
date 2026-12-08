@@ -1,0 +1,50 @@
+import CoreGraphics
+
+/// A source of frames for the capture engine, such as the camera.
+///
+/// The engine takes its frames through this protocol, as ADR-0005 requires, so its logic is tested with synthetic
+/// frames: the simulator has no camera.
+protocol FrameSource: Sendable {
+    /// Starts delivering frames, each through `deliver`, from any thread.
+    func start(delivering deliver: @escaping @Sendable (CGImage) -> Void)
+
+    /// Stops delivering frames.
+    func stop()
+}
+
+/// Reads the frames of a source until two consecutive frames agree on a verified reading, as ADR-0005 requires.
+///
+/// The reader reads one frame at a time. A frame that arrives while it is busy replaces the one waiting, if any, so
+/// frames are never queued and the next frame read is always the latest. A frame that cannot be read counts as a frame
+/// without a line and starts the agreement over.
+struct FrameReader: Sendable {
+    private let read: @Sendable (CGImage) async throws -> CMC7Reading
+
+    /// Creates a reader of frames.
+    ///
+    /// - Parameter read: Reads one frame. By default, a ``ChequeReader``.
+    init(read: @escaping @Sendable (CGImage) async throws -> CMC7Reading = { try await ChequeReader().read($0) }) {
+        self.read = read
+    }
+
+    /// Starts the source and reads its frames until two consecutive ones agree, then stops it.
+    ///
+    /// - Parameter source: The source of frames.
+    /// - Returns: The agreed reading, or `nil` when the task is cancelled first.
+    func agreedReading(from source: some FrameSource) async -> CMC7Reading? {
+        let (frames, continuation) = AsyncStream.makeStream(of: CGImage.self, bufferingPolicy: .bufferingNewest(1))
+        source.start { continuation.yield($0) }
+        defer {
+            source.stop()
+            continuation.finish()
+        }
+
+        var agreement = FrameAgreement()
+        for await frame in frames {
+            if let accepted = agreement.record(try? await read(frame)) {
+                return accepted
+            }
+        }
+        return nil
+    }
+}
