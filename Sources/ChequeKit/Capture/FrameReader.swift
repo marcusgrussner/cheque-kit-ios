@@ -30,7 +30,7 @@ struct FrameReader: Sendable {
     /// Starts the source and reads its frames until two consecutive ones agree, then stops it.
     ///
     /// - Parameter source: The source of frames.
-    /// - Returns: The agreed reading, or `nil` when the task is cancelled first.
+    /// - Returns: The agreed reading, or `nil` when the task is cancelled first, even while a frame is being read.
     func agreedReading(from source: some FrameSource) async -> CMC7Reading? {
         let (frames, continuation) = AsyncStream.makeStream(of: CGImage.self, bufferingPolicy: .bufferingNewest(1))
         source.start { continuation.yield($0) }
@@ -41,7 +41,10 @@ struct FrameReader: Sendable {
 
         var agreement = FrameAgreement()
         for await frame in frames {
-            if let accepted = agreement.record(try? await read(frame)) {
+            let reading = try? await read(frame)
+            // A read does not stop when the task is cancelled, so it can finish after the scan was cancelled.
+            guard !Task.isCancelled else { return nil }
+            if let accepted = agreement.record(reading) {
                 return accepted
             }
         }

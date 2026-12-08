@@ -104,6 +104,28 @@ struct FrameReaderTests {
         #expect(source.isStopped)
     }
 
+    @Test("Returns nothing when the scan is cancelled while it reads the frame that would agree")
+    func returnsNothingWhenCancelledDuringRead() async throws {
+        // GIVEN
+        let (source, reading, scan) = Self.startScan()
+        var started = reading.startedFrames.makeAsyncIterator()
+        let specimen = try Self.specimen()
+        await source.waitUntilStarted()
+        source.send(SteppedFrameReading.frame(1))
+        _ = await started.next()
+        reading.finish(with: .success(specimen))
+        source.send(SteppedFrameReading.frame(2))
+        _ = await started.next()
+
+        // WHEN
+        scan.cancel()
+        reading.finish(with: .success(specimen))
+
+        // THEN
+        #expect(await scan.value == nil)
+        #expect(source.isStopped)
+    }
+
     // MARK: - Scan
 
     /// Starts reading frames from a source the test drives, with reads the test finishes.
