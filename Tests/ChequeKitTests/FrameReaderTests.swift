@@ -1,6 +1,6 @@
 import Testing
 
-@testable import ChequeKit
+@_spi(Experimental) @testable import ChequeKit
 
 struct FrameReaderTests {
     @Test("Returns the reading that two consecutive frames agree on")

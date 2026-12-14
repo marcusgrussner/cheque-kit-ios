@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-@testable import ChequeKit
+@_spi(Experimental) @testable import ChequeKit
 
 /// A frame source the test drives by hand: it delivers a frame only when the test sends one.
 final class ManualFrameSource: FrameSource, @unchecked Sendable {

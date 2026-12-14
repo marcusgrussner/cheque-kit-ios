@@ -4,7 +4,7 @@ import CoreGraphics
 ///
 /// The engine takes its frames through this protocol, as ADR-0005 requires, so its logic is tested with synthetic
 /// frames: the simulator has no camera.
-protocol FrameSource: Sendable {
+@_spi(Experimental) public protocol FrameSource: Sendable {
     /// Starts delivering frames, each through `deliver`, from any thread.
     func start(delivering deliver: @escaping @Sendable (CGImage) -> Void)
 
@@ -17,13 +17,14 @@ protocol FrameSource: Sendable {
 /// The reader reads one frame at a time. A frame that arrives while it is busy replaces the one waiting, if any, so
 /// frames are never queued and the next frame read is always the latest. A frame that cannot be read counts as a frame
 /// without a line and starts the agreement over.
-struct FrameReader: Sendable {
+@_spi(Experimental) public struct FrameReader: Sendable {
     private let read: @Sendable (CGImage) async throws -> CMC7Reading
 
     /// Creates a reader of frames.
     ///
     /// - Parameter read: Reads one frame. By default, a ``ChequeReader``.
-    init(read: @escaping @Sendable (CGImage) async throws -> CMC7Reading = { try await ChequeReader().read($0) }) {
+    public init(read: @escaping @Sendable (CGImage) async throws -> CMC7Reading = { try await ChequeReader().read($0) })
+    {
         self.read = read
     }
 
@@ -31,7 +32,7 @@ struct FrameReader: Sendable {
     ///
     /// - Parameter source: The source of frames.
     /// - Returns: The agreed reading, or `nil` when the task is cancelled first, even while a frame is being read.
-    func agreedReading(from source: some FrameSource) async -> CMC7Reading? {
+    public func agreedReading(from source: some FrameSource) async -> CMC7Reading? {
         let (frames, continuation) = AsyncStream.makeStream(of: CGImage.self, bufferingPolicy: .bufferingNewest(1))
         source.start { continuation.yield($0) }
         defer {

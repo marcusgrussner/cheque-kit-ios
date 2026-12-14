@@ -6,6 +6,8 @@ struct ContentView: View {
     @State private var isReading = false
     @State private var reading: CMC7Reading?
     @State private var failure: String?
+    @State private var isScanning = false
+    @State private var scan: CameraScan?
 
     var body: some View {
         NavigationView {
@@ -16,6 +18,18 @@ struct ContentView: View {
                     if isReading {
                         ProgressView("Reading…")
                     }
+                }
+                Section {
+                    Button("Scan with the camera") { isScanning = true }
+                        .disabled(isReading)
+                } footer: {
+                    Text("Experimental: reads frames until two agree, on a device that films in 4K.")
+                }
+                if let scan {
+                    Section("Camera scan") {
+                        Text(String(format: "Accepted after %.1f s and %d frames read", scan.seconds, scan.framesRead))
+                    }
+                    ReadingSection(reading: scan.reading)
                 }
                 if let reading {
                     ReadingSection(reading: reading)
@@ -31,12 +45,22 @@ struct ContentView: View {
         .sheet(isPresented: $isPicking) {
             PhotoPicker(onSelect: startReading, onPick: read)
         }
+        .fullScreenCover(isPresented: $isScanning) {
+            CameraScanView { outcome in
+                isScanning = false
+                guard let outcome else { return }
+                reading = nil
+                failure = nil
+                scan = outcome
+            }
+        }
     }
 
     /// Marks the app busy from the moment a photo is chosen, so that no second photo can be chosen while the first
     /// one loads and is read.
     private func startReading() {
         reading = nil
+        scan = nil
         failure = nil
         isReading = true
     }
