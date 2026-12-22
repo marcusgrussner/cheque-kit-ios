@@ -40,6 +40,14 @@ import CoreGraphics
             continuation.finish()
         }
 
+        return await agreedReading(in: frames)
+    }
+
+    /// Reads frames until two consecutive ones agree, leaving their source running.
+    ///
+    /// - Parameter frames: The frames, which must keep only the latest one so that none is queued.
+    /// - Returns: The agreed reading, or `nil` when the task is cancelled or the frames end first.
+    func agreedReading(in frames: AsyncStream<CGImage>) async -> CMC7Reading? {
         var agreement = FrameAgreement()
         for await frame in frames {
             let reading = try? await read(frame)
