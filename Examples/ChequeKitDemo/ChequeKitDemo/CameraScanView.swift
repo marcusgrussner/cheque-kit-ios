@@ -21,13 +21,14 @@ struct CameraScanView: View {
     @State private var failure: String?
 
     private static let instruction =
-        "Hold the phone sideways, with its top to the left, and fill the screen with the cheque."
+        "Lay the cheque on a dark surface. Hold the phone sideways, top to the left, and fit the cheque in the outline."
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let source {
                 CameraPreview(session: source.session).ignoresSafeArea()
+                ChequeOutline().ignoresSafeArea()
             }
             VStack {
                 Text(failure ?? Self.instruction)
