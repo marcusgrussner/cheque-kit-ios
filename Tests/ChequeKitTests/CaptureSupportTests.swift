@@ -49,6 +49,24 @@ struct CaptureSupportTests {
         #expect(picked == nil)
     }
 
+    @Test(
+        "Limits the exposure to 1/250 s, or to the nearest one the format allows",
+        arguments: [
+            (CMTime(value: 1, timescale: 50_000), CMTime(value: 1, timescale: 3), CMTime(value: 1, timescale: 250)),
+            (CMTime(value: 1, timescale: 100), CMTime(value: 1, timescale: 3), CMTime(value: 1, timescale: 100)),
+            (CMTime(value: 1, timescale: 50_000), CMTime(value: 1, timescale: 500), CMTime(value: 1, timescale: 500)),
+        ]
+    )
+    func limitsExposure(shortest: CMTime, longest: CMTime, expected: CMTime) {
+        // GIVEN a format's shortest and longest exposures
+
+        // WHEN
+        let limit = CaptureSupport.exposureLimit(shortest: shortest, longest: longest)
+
+        // THEN
+        #expect(CMTimeCompare(limit, expected) == 0)
+    }
+
     @Test("Picks nothing from a camera without formats")
     func picksNothingWithoutFormats() {
         // GIVEN

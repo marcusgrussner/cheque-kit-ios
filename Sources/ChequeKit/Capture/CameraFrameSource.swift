@@ -90,6 +90,10 @@
             try camera.lockForConfiguration()
             defer { camera.unlockForConfiguration() }
             camera.activeFormat = format
+            // Set after the format, which resets it. In dim light the camera raises the ISO instead, so frames get
+            // noisier rather than smeared.
+            camera.activeMaxExposureDuration = CaptureSupport.exposureLimit(
+                shortest: format.minExposureDuration, longest: format.maxExposureDuration)
             if camera.isFocusModeSupported(.continuousAutoFocus) {
                 camera.focusMode = .continuousAutoFocus
             }
