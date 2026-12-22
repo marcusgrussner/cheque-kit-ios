@@ -24,8 +24,10 @@ public struct ChequeReader: Sendable {
     /// Reads the CMC-7 line of the cheque in a photo.
     ///
     /// The reader finds the cheque, straightens it and decodes its CMC-7 line, trying small rotations until the line
-    /// passes its check digits at two neighbouring angles. When no rotation gives such a reading, it returns the first
-    /// unverified reading as read, never correcting a digit, and the host app decides what to do with it.
+    /// passes its check digits at two neighbouring angles. When no rotation gives such a reading, as on a blurred photo,
+    /// it matches the shapes of whole characters instead and accepts only a clear match that passes its check digits.
+    /// Otherwise it returns the first unverified reading as read, never correcting a digit, and the host app decides
+    /// what to do with it.
     ///
     /// The work runs off the caller's actor, so calling it from the main actor does not block the interface.
     ///
@@ -50,8 +52,19 @@ public struct ChequeReader: Sendable {
             let digits = CMC7Decoder.text(bars: image.bars(in: band)).filter { $0.isASCII && $0.isNumber }
             return (try? CMC7Line(parsing: digits)).map { CMC7Reading(line: $0) }
         }
+        if let reading, reading.isVerified { return reading }
+        // Blur can merge the bars that the search tells apart, so what it could not verify is matched as a whole.
+        if let matched = Self.matchedReading(in: GreyImage(strip)) { return matched }
         guard let reading else { throw ReadError.lineNotFound }
         return reading
+    }
+
+    /// The verified reading of a line too blurred for its bars to be told apart, if it can be trusted.
+    ///
+    /// - Parameter strip: The strip that ``lineStrip(of:)`` gives, after 1% of each edge of the cheque was trimmed.
+    /// - Returns: A verified reading, or `nil`.
+    static func matchedReading(in strip: GreyImage) -> CMC7Reading? {
+        CMC7LineMatcher.reading(in: strip, pixelsPerMillimetre: Double(strip.width) / (ChequeSize.width * 0.98))
     }
 
     // MARK: - Line Strip

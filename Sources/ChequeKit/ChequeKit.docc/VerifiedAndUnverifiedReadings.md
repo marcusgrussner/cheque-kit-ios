@@ -8,7 +8,7 @@ A CMC-7 line has 30 digits in three groups, and each group is guarded by a check
 
 ### Verified readings
 
-A reading is verified when all three check digits match: ``CMC7Reading/isVerified`` is `true` and ``CMC7Reading/mismatchedGroups`` is empty. ``ChequeReader`` also accepts a verified reading only when a neighbouring rotation of the photo reads the same line, so that a misread that happens to pass the check digits is unlikely to get through.
+A reading is verified when all three check digits match: ``CMC7Reading/isVerified`` is `true` and ``CMC7Reading/mismatchedGroups`` is empty. ``ChequeReader`` also accepts a verified reading only when a neighbouring rotation of the photo reads the same line, so that a misread that happens to pass the check digits is unlikely to get through. On a photo too blurred for that, it matches the shapes of whole characters, and accepts only a clear match that repeats when the size of the line is varied slightly.
 
 A verified reading is very likely to be the line printed on the cheque. It is not proof that the cheque is authentic: the check digits guard against misreading the line, not against a forged or altered cheque.
 

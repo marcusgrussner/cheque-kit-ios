@@ -65,6 +65,36 @@ struct GreyImageTests {
         #expect(bars == (0..<30).map { 20 + 12 * $0..<24 + 12 * $0 })
     }
 
+    @Test("Follows the line across its columns, darker where there are bars")
+    func followsLine() throws {
+        // GIVEN
+        let image = Self.image(ink: Self.band(rows: 140..<180))
+
+        // WHEN
+        let placement = try #require(image.linePlacement(barHeight: 40))
+        let profiles = image.lineProfiles(at: placement, barHeight: 40, sliceCount: 5)
+
+        // THEN
+        #expect(placement == GreyImage.LinePlacement(top: 140, tilt: 0))
+        #expect(profiles.count == 5)
+        for profile in profiles {
+            #expect(profile.count == 400)
+            #expect(profile[21] > 250)
+            #expect(profile[27] < 5)
+        }
+    }
+
+    @Test("Follows no line on a blank image or around a single mark")
+    func followsNoLine() {
+        // GIVEN
+        let blank = Self.image(ink: [])
+        let marked = Self.image(ink: [CGRect(x: 105, y: 140, width: 4, height: 40)])
+
+        // THEN
+        #expect(blank.linePlacement(barHeight: 40) == nil)
+        #expect(marked.linePlacement(barHeight: 40) == nil)
+    }
+
     // MARK: - Drawing
 
     /// A white 400 × 200 image with black rectangles, in pixels from the top-left corner.

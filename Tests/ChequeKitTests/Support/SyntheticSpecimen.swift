@@ -10,7 +10,11 @@ import CoreImage.CIFilterBuiltins
 /// between characters and 2 mm more between groups, 3 mm tall and 4 mm above the bottom edge.
 enum SyntheticSpecimen {
     /// Draws a flat specimen whose CMC-7 line holds `digits`, at `scale` pixels per millimetre.
-    static func make(digits: String = Fixtures.specimenLine, scale: CGFloat = 18) -> CGImage {
+    ///
+    /// With `brokenBars`, the bars are broken where those of the real font are, instead of solid.
+    static func make(
+        digits: String = Fixtures.specimenLine, scale: CGFloat = 18, brokenBars: Bool = false
+    ) -> CGImage {
         let context = CGContext(
             data: nil, width: Int(ChequeSize.width * scale), height: Int(ChequeSize.height * scale),
             bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
@@ -33,10 +37,16 @@ enum SyntheticSpecimen {
                 x += 2
                 continue
             }
-            context.fill(CGRect(x: x, y: 4, width: 0.2, height: 3))
-            for interval in patternByCharacter[character]! {
+            let rows = CMC7LineMatcher.glyphs[character]!.split(separator: " ").map(Array.init)
+            func drawBar(_ bar: Int) {
+                for (row, bars) in rows.enumerated() where !brokenBars || bars[bar] == "#" {
+                    context.fill(CGRect(x: x, y: 7 - 0.3 * CGFloat(row + 1), width: 0.2, height: 0.3))
+                }
+            }
+            drawBar(0)
+            for (index, interval) in patternByCharacter[character]!.enumerated() {
                 x += 0.2 + (interval == "L" ? 0.4 : 0.15)
-                context.fill(CGRect(x: x, y: 4, width: 0.2, height: 3))
+                drawBar(index + 1)
             }
             x += 0.2 + 0.9
         }

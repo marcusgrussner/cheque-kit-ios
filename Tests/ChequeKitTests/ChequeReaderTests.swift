@@ -50,6 +50,37 @@ struct ChequeReaderTests {
         #expect(reading.line == (try CMC7Line(parsing: misprinted)))
     }
 
+    @Test("Reads a line so blurred that its bars cannot be told apart")
+    func readsBlurredSpecimen() async throws {
+        // GIVEN
+        let photo = Self.blurred(
+            SyntheticSpecimen.photo(
+                of: SyntheticSpecimen.make(brokenBars: true), at: Self.perspective,
+                size: CGSize(width: 3840, height: 2400)))
+
+        // WHEN
+        let reading = try await ChequeReader().read(photo)
+
+        // THEN
+        #expect(reading.isVerified)
+        #expect(reading.line == (try CMC7Line(parsing: Fixtures.specimenLine)))
+    }
+
+    @Test("Does not correct a blurred line whose check digit is wrong")
+    func rejectsBlurredMisprint() async throws {
+        // GIVEN
+        let misprinted = Fixtures.specimenLine.replacing(position: 30, with: "0")
+        let photo = Self.blurred(
+            SyntheticSpecimen.photo(
+                of: SyntheticSpecimen.make(digits: misprinted, brokenBars: true), at: Self.perspective,
+                size: CGSize(width: 3840, height: 2400)))
+
+        // WHEN / THEN
+        await #expect(throws: ChequeReader.ReadError.lineNotFound) {
+            try await ChequeReader().read(photo)
+        }
+    }
+
     @Test("Finds no cheque in an empty photo")
     func findsNoCheque() async {
         // WHEN / THEN
@@ -138,6 +169,15 @@ struct ChequeReaderTests {
         filter.inputImage = CIImage(cgImage: photo)
         filter.ev = Float(stops)
         return CIContext().createCGImage(filter.outputImage!, from: filter.outputImage!.extent)!
+    }
+
+    /// Returns `photo` as a camera out of focus would take it.
+    private static func blurred(_ photo: CGImage) -> CGImage {
+        let filter = CIFilter.gaussianBlur()
+        filter.inputImage = CIImage(cgImage: photo).clampedToExtent()
+        filter.radius = 4
+        return CIContext().createCGImage(
+            filter.outputImage!, from: CGRect(x: 0, y: 0, width: photo.width, height: photo.height))!
     }
 
     private static let perspective = ChequeCorners(
