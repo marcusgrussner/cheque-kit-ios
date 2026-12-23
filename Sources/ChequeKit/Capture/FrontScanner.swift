@@ -1,8 +1,8 @@
 import CoreGraphics
 
 /// A source of frames that can also take a photo while it delivers them, such as the camera.
-protocol PhotoSource: FrameSource {
-    /// Takes a photo at the largest size the source allows, turned the same way as its frames.
+@_spi(Experimental) public protocol PhotoSource: FrameSource {
+    /// Takes a photo, turned the same way as the frames.
     func takePhoto() async throws -> CGImage
 }
 
@@ -11,28 +11,31 @@ protocol PhotoSource: FrameSource {
 /// The cheque can move, or be swapped for another, between the frames and the photo. The photo therefore counts only
 /// when it gives the reading the frames agreed on, which ties the image to its reading. Any other photo is discarded
 /// and the scan goes back to the frames, where two new ones must agree.
-struct FrontScanner: Sendable {
+@_spi(Experimental) public struct FrontScanner: Sendable {
     /// A photo of the front together with the verified reading that it and two frames gave.
-    struct ReadPhoto: Sendable {
-        let photo: CGImage
-        let reading: CMC7Reading
+    public struct ReadPhoto: Sendable {
+        /// The photo as the camera took it.
+        public let photo: CGImage
+        /// The verified reading.
+        public let reading: CMC7Reading
     }
 
     /// The reason a scan ended without a photo.
-    enum ScanError: Error, Hashable {
+    public enum ScanError: Error, Hashable {
         /// As many photos as ``FrontScanner/photoLimit`` failed or did not give the reading the frames agreed on.
         case photosRejected
     }
 
     /// The number of photos a scan takes before it gives up.
-    static let photoLimit = 3
+    public static let photoLimit = 3
 
     private let read: @Sendable (CGImage) async throws -> CMC7Reading
 
     /// Creates a scanner.
     ///
     /// - Parameter read: Reads one frame or photo. By default, a ``ChequeReader``.
-    init(read: @escaping @Sendable (CGImage) async throws -> CMC7Reading = { try await ChequeReader().read($0) }) {
+    public init(read: @escaping @Sendable (CGImage) async throws -> CMC7Reading = { try await ChequeReader().read($0) })
+    {
         self.read = read
     }
 
@@ -44,7 +47,7 @@ struct FrontScanner: Sendable {
     /// - Returns: The photo and its verified reading.
     /// - Throws: ``ScanError/photosRejected`` when no photo repeats the reading of the frames, or `CancellationError`
     ///   when the task is cancelled, even while a photo is being taken or read.
-    func scan(from source: some PhotoSource) async throws -> ReadPhoto {
+    public func scan(from source: some PhotoSource) async throws -> ReadPhoto {
         let (frames, continuation) = AsyncStream.makeStream(of: CGImage.self, bufferingPolicy: .bufferingNewest(1))
         source.start { continuation.yield($0) }
         defer {
