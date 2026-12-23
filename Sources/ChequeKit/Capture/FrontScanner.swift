@@ -72,6 +72,13 @@ struct FrontScanner: Sendable {
             try Task.checkCancellation()
             if let accepted { return accepted }
         }
+        // No frame is read after the last photo, so a source that failed during it has not been noticed yet.
+        continuation.finish()
+        do {
+            for try await _ in frames {}
+        } catch {
+            throw ScanError.sourceFailed
+        }
         throw ScanError.photosRejected
     }
 

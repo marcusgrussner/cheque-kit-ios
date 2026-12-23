@@ -143,6 +143,27 @@ struct FrontScannerTests {
         #expect(scan.source.isStopped)
     }
 
+    @Test("Reports the source that fails while it takes the last photo, rather than the photo")
+    func throwsWhenSourceFailsDuringLastPhoto() async throws {
+        // GIVEN
+        var scan = await Scan.started()
+        let specimen = try Self.specimen()
+        for _ in 1..<FrontScanner.photoLimit {
+            await scan.agree(on: specimen)
+            await scan.failPhoto()
+        }
+        await scan.agree(on: specimen)
+        await scan.source.waitUntilPhotoRequested()
+
+        // WHEN
+        scan.source.fail(with: SourceFailure())
+        scan.source.finishPhoto(with: .failure(PhotoFailure()))
+
+        // THEN
+        await #expect(throws: FrontScanner.ScanError.sourceFailed) { try await scan.task.value }
+        #expect(scan.source.isStopped)
+    }
+
     @Test("Throws a cancellation error and stops the source when cancelled before the frames agree")
     func throwsWhenCancelledBeforeAgreement() async {
         // GIVEN
