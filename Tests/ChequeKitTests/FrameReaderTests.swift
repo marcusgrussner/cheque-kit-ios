@@ -1,6 +1,6 @@
 import Testing
 
-@_spi(Experimental) @testable import ChequeKit
+@testable import ChequeKit
 
 struct FrameReaderTests {
     @Test("Returns the reading that two consecutive frames agree on")
@@ -20,27 +20,7 @@ struct FrameReaderTests {
         reading.finish(with: .success(specimen))
 
         // THEN
-        #expect(await scan.value == specimen)
-    }
-
-    @Test("Stops the source once it accepts a reading")
-    func stopsSourceAfterAccepting() async throws {
-        // GIVEN
-        let (source, reading, scan) = Self.startScan()
-        var started = reading.startedFrames.makeAsyncIterator()
-        let specimen = try Self.specimen()
-        await source.waitUntilStarted()
-
-        // WHEN
-        for number in 1...2 {
-            source.send(SteppedFrameReading.frame(number))
-            _ = await started.next()
-            reading.finish(with: .success(specimen))
-        }
-        _ = await scan.value
-
-        // THEN
-        #expect(source.isStopped)
+        #expect(try await scan.value == specimen)
     }
 
     @Test("Drops the frames that arrive while it reads, keeping only the latest")
@@ -63,7 +43,7 @@ struct FrameReaderTests {
         // THEN
         #expect(first == 1)
         #expect(second == 3)
-        #expect(await scan.value == specimen)
+        #expect(try await scan.value == specimen)
     }
 
     @Test("Counts a frame it fails to read as a frame without a line")
@@ -86,22 +66,59 @@ struct FrameReaderTests {
         scan.cancel()
 
         // THEN
-        #expect(await scan.value == nil)
+        #expect(try await scan.value == nil)
     }
 
-    @Test("Returns nothing and stops the source when the scan is cancelled")
-    func stopsSourceWhenCancelled() async throws {
+    @Test("Starts over after an interruption, even when the frames around it agree")
+    func startsOverAfterInterruption() async throws {
+        // GIVEN
+        let (source, reading, scan) = Self.startScan()
+        var started = reading.startedFrames.makeAsyncIterator()
+        let specimen = try Self.specimen()
+        await source.waitUntilStarted()
+        source.send(SteppedFrameReading.frame(1))
+        _ = await started.next()
+        reading.finish(with: .success(specimen))
+
+        // WHEN
+        source.interrupt()
+        var framesRead: [Int?] = []
+        for number in 2...3 {
+            source.send(SteppedFrameReading.frame(number))
+            framesRead.append(await started.next())
+            reading.finish(with: .success(specimen))
+        }
+
+        // THEN
+        #expect(framesRead == [2, 3])
+        #expect(try await scan.value == specimen)
+    }
+
+    @Test("Throws the error that ends the frames")
+    func throwsErrorOfFrames() async throws {
+        // GIVEN
+        let (source, _, scan) = Self.startScan()
+        await source.waitUntilStarted()
+
+        // WHEN
+        source.fail(with: SourceFailure())
+
+        // THEN
+        await #expect(throws: SourceFailure.self) { try await scan.value }
+    }
+
+    @Test("Returns nothing when the scan is cancelled")
+    func returnsNothingWhenCancelled() async throws {
         // GIVEN
         let (source, _, scan) = Self.startScan()
         await source.waitUntilStarted()
 
         // WHEN
         scan.cancel()
-        let result = await scan.value
+        let result = try await scan.value
 
         // THEN
         #expect(result == nil)
-        #expect(source.isStopped)
     }
 
     @Test("Returns nothing when the scan is cancelled while it reads the frame that would agree")
@@ -122,20 +139,26 @@ struct FrameReaderTests {
         reading.finish(with: .success(specimen))
 
         // THEN
-        #expect(await scan.value == nil)
-        #expect(source.isStopped)
+        #expect(try await scan.value == nil)
     }
 
     // MARK: - Scan
 
     /// Starts reading frames from a source the test drives, with reads the test finishes.
-    private static func startScan() -> (ManualFrameSource, SteppedFrameReading, Task<CMC7Reading?, Never>) {
+    private static func startScan() -> (ManualFrameSource, SteppedFrameReading, Task<CMC7Reading?, any Error>) {
         let source = ManualFrameSource()
         let reading = SteppedFrameReading()
         let reader = FrameReader(read: reading.read)
-        let scan = Task { await reader.agreedReading(from: source) }
+        let (frames, continuation) = AsyncThrowingStream.makeStream(
+            of: SourceFrame.self, bufferingPolicy: .bufferingNewest(1))
+        source.start(
+            delivering: { continuation.yield($0) },
+            failing: { continuation.finish(throwing: $0) })
+        let scan = Task { try await reader.agreedReading(in: frames) }
         return (source, reading, scan)
     }
+
+    private struct SourceFailure: Error {}
 
     private static func specimen() throws -> CMC7Reading {
         CMC7Reading(line: try CMC7Line(parsing: Fixtures.specimenLine))

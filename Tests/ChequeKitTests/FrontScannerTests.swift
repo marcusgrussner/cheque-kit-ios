@@ -1,7 +1,7 @@
 import CoreGraphics
 import Testing
 
-@_spi(Experimental) @testable import ChequeKit
+@testable import ChequeKit
 
 struct FrontScannerTests {
     /// The width of the photo, which tells it apart from the frames.
@@ -114,6 +114,35 @@ struct FrontScannerTests {
         #expect(scan.source.isStopped)
     }
 
+    @Test("Ends the scan and stops the source when the source fails")
+    func throwsWhenSourceFails() async {
+        // GIVEN
+        let scan = await Scan.started()
+
+        // WHEN
+        scan.source.fail(with: SourceFailure())
+
+        // THEN
+        await #expect(throws: FrontScanner.ScanError.sourceFailed) { try await scan.task.value }
+        #expect(scan.source.isStopped)
+    }
+
+    @Test("Ends the scan when the source fails while it takes the photo")
+    func throwsWhenSourceFailsDuringPhoto() async throws {
+        // GIVEN
+        var scan = await Scan.started()
+        await scan.agree(on: try Self.specimen())
+        await scan.source.waitUntilPhotoRequested()
+
+        // WHEN
+        scan.source.fail(with: SourceFailure())
+        scan.source.finishPhoto(with: .failure(PhotoFailure()))
+
+        // THEN
+        await #expect(throws: FrontScanner.ScanError.sourceFailed) { try await scan.task.value }
+        #expect(scan.source.isStopped)
+    }
+
     @Test("Throws a cancellation error and stops the source when cancelled before the frames agree")
     func throwsWhenCancelledBeforeAgreement() async {
         // GIVEN
@@ -210,6 +239,7 @@ struct FrontScannerTests {
     }
 
     private struct PhotoFailure: Error {}
+    private struct SourceFailure: Error {}
 
     private static func specimen() throws -> CMC7Reading {
         CMC7Reading(line: try CMC7Line(parsing: Fixtures.specimenLine))

@@ -3,7 +3,7 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import Testing
 
-@_spi(Experimental) @testable import ChequeKit
+@testable import ChequeKit
 
 struct ChequeReaderTests {
     @Test("Reads the CMC-7 line of a specimen photographed in perspective")

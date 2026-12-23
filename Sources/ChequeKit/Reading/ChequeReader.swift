@@ -19,11 +19,11 @@ public struct ChequeReader: Sendable {
     }
 
     /// A cheque found in a photo, straightened, together with the reading of its CMC-7 line.
-    @_spi(Experimental) public struct ReadCheque: Sendable {
+    struct ReadCheque: Sendable {
         /// The cheque alone, cropped to its edges, upright and with its perspective corrected.
-        public let image: CGImage
+        let image: CGImage
         /// The CMC-7 reading, verified or unverified.
-        public let reading: CMC7Reading
+        let reading: CMC7Reading
     }
 
     /// Creates a reader.
@@ -54,7 +54,7 @@ public struct ChequeReader: Sendable {
     /// - Returns: The cheque's image and its reading.
     /// - Throws: The same errors as ``read(_:)``.
     @concurrent
-    @_spi(Experimental) public func readCheque(in photo: CGImage) async throws -> ReadCheque {
+    func readCheque(in photo: CGImage) async throws -> ReadCheque {
         guard let corners = try ChequeDetector.corners(in: photo) else { throw ReadError.chequeNotFound }
         let corrected = try PerspectiveCorrector.corrected(photo, corners: corners)
         // Detected corners can sit a few pixels outside the cheque: trim 1% of each edge so that no background is left

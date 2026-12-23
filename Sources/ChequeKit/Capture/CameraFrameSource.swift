@@ -10,20 +10,13 @@
     ///
     /// Frames and photos come in the camera sensor's own landscape orientation, so none is rotated: the cheque reads upright
     /// when the phone is held sideways with its top to the left. A frame the reader has no time for is dropped by the
-    /// camera itself. Asking for camera permission is the host app's: without it, no frame arrives.
-    @_spi(Experimental) public final class CameraFrameSource: PhotoSource, @unchecked Sendable {
-        /// The reason the camera could not be set up.
-        public enum SetupError: Error, Hashable {
-            /// The device has no back camera.
-            case cameraUnavailable
-            /// The back camera has no format whose frames are large enough to read.
-            case unsupported
-            /// The camera could not be configured.
-            case configurationFailed
-        }
-
+    /// camera itself.
+    ///
+    /// The session restarts by itself after an interruption, such as a phone call or the app going to the background, so
+    /// the frames only pause. An error of the session ends them.
+    final class CameraFrameSource: PhotoSource, @unchecked Sendable {
         /// The reason a photo could not be taken, when the camera gives none of its own.
-        public enum PhotoError: Error, Hashable {
+        enum PhotoError: Error, Hashable {
             /// The camera is not running, or was interrupted.
             case cameraNotRunning
             /// The camera delivered no image.
@@ -31,22 +24,27 @@
         }
 
         /// The capture session, for a preview of what the camera sees.
-        public let session = AVCaptureSession()
+        let session = AVCaptureSession()
 
         private let sessionQueue = DispatchQueue(label: "ChequeKit.CameraFrameSource.session")
         private let photoOutput = AVCapturePhotoOutput()
         private let forwarder = FrameForwarder()
+        private let observers: [any NSObjectProtocol]
+
+        /// The back camera frames and photos come from, or `nil` when the device has none.
+        static var camera: AVCaptureDevice? {
+            .default(.builtInWideAngleCamera, for: .video, position: .back)
+        }
 
         /// Sets up the back camera at the smallest frame size the reader can read.
         ///
-        /// - Throws: ``SetupError/cameraUnavailable`` without a back camera, ``SetupError/unsupported`` when its frames
-        ///   are too small to read, as on the simulator or a device that does not record 4K video, or
-        ///   ``SetupError/configurationFailed`` when the camera cannot be configured.
-        public init() throws(SetupError) {
-            guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
-                throw .cameraUnavailable
-            }
+        /// It never asks for access to the camera: using the camera before the host app has asked would show the system's
+        /// dialog.
+        init() throws(ChequeScanner.SetupError) {
+            observers = Self.observe(session, reportingTo: forwarder)
+            guard let camera = Self.camera else { throw .cameraUnavailable }
             guard let format = Self.readableFormat(of: camera) else { throw .unsupported }
+            guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { throw .accessNotGranted }
             guard let input = try? AVCaptureDeviceInput(device: camera) else { throw .configurationFailed }
 
             let output = AVCaptureVideoDataOutput()
@@ -78,17 +76,24 @@
             }
         }
 
+        deinit {
+            observers.forEach(NotificationCenter.default.removeObserver)
+        }
+
         /// Starts the camera and delivers each frame through `deliver`, on the camera's video queue.
         ///
         /// The camera starts on a queue of its own, as starting it blocks, so this returns at once.
-        public func start(delivering deliver: @escaping @Sendable (CGImage) -> Void) {
-            forwarder.deliver = deliver
+        func start(
+            delivering deliver: @escaping @Sendable (SourceFrame) -> Void,
+            failing fail: @escaping @Sendable (any Error) -> Void
+        ) {
+            forwarder.receiver = FrameForwarder.Receiver(deliver: deliver, fail: fail)
             sessionQueue.async { self.session.startRunning() }
         }
 
         /// Stops delivering frames and stops the camera.
-        public func stop() {
-            forwarder.deliver = nil
+        func stop() {
+            forwarder.receiver = nil
             sessionQueue.async { self.session.stopRunning() }
         }
 
@@ -97,7 +102,7 @@
         /// The camera plays its shutter sound.
         ///
         /// - Throws: ``PhotoError``, or the camera's own error.
-        public func takePhoto() async throws -> CGImage {
+        func takePhoto() async throws -> CGImage {
             try await withCheckedThrowingContinuation { continuation in
                 sessionQueue.async {
                     // Asking for a photo without an active connection raises an exception.
@@ -111,6 +116,27 @@
                         with: Self.photoSettings(for: self.photoOutput), delegate: PhotoReceiver(continuation))
                 }
             }
+        }
+
+        // MARK: - Interruptions and Errors
+
+        /// Reports the session's interruptions and errors to `forwarder`.
+        ///
+        /// - Returns: The observers, to remove when the session is done with.
+        private static func observe(
+            _ session: AVCaptureSession, reportingTo forwarder: FrameForwarder
+        ) -> [any NSObjectProtocol] {
+            [
+                NotificationCenter.default.addObserver(
+                    forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: nil
+                ) { _ in forwarder.countInterruption() },
+                NotificationCenter.default.addObserver(
+                    forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: nil
+                ) { notification in
+                    forwarder.receiver?.fail(
+                        notification.userInfo?[AVCaptureSessionErrorKey] as? any Error ?? AVError(.unknown))
+                },
+            ]
         }
 
         // MARK: - Photo
@@ -200,22 +226,34 @@
 
     /// Receives the camera's frames on the video queue and passes each one on as an image.
     private final class FrameForwarder: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+        /// Where frames and the error that ends them go.
+        struct Receiver {
+            let deliver: @Sendable (SourceFrame) -> Void
+            let fail: @Sendable (any Error) -> Void
+        }
+
         private let lock = NSLock()
-        private var storedDeliver: (@Sendable (CGImage) -> Void)?
+        private var storedReceiver: Receiver?
+        private var interruptions = 0
 
         /// Where frames go; `nil` drops them. Set from the session's side and read on the video queue.
-        var deliver: (@Sendable (CGImage) -> Void)? {
-            get { lock.withLock { storedDeliver } }
-            set { lock.withLock { storedDeliver = newValue } }
+        var receiver: Receiver? {
+            get { lock.withLock { storedReceiver } }
+            set { lock.withLock { storedReceiver = newValue } }
+        }
+
+        /// Marks the frames from now on as taken after one more interruption.
+        func countInterruption() {
+            lock.withLock { interruptions += 1 }
         }
 
         func captureOutput(
             _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection
         ) {
-            guard let deliver, let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
+            guard let receiver, let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
                 let image = FrameConversion.image(from: pixelBuffer)
             else { return }
-            deliver(image)
+            receiver.deliver(SourceFrame(image: image, interruptions: lock.withLock { interruptions }))
         }
     }
 
