@@ -18,6 +18,14 @@ public struct ChequeReader: Sendable {
         case lineNotFound
     }
 
+    /// A cheque found in a photo, straightened, together with the reading of its CMC-7 line.
+    @_spi(Experimental) public struct ReadCheque: Sendable {
+        /// The cheque alone, cropped to its edges, upright and with its perspective corrected.
+        public let image: CGImage
+        /// The CMC-7 reading, verified or unverified.
+        public let reading: CMC7Reading
+    }
+
     /// Creates a reader.
     public init() {}
 
@@ -37,6 +45,16 @@ public struct ChequeReader: Sendable {
     ///   well-formed line can be read, or the error of Vision or Core Image when the photo cannot be processed.
     @concurrent
     public func read(_ photo: CGImage) async throws -> CMC7Reading {
+        try await readCheque(in: photo).reading
+    }
+
+    /// Reads the cheque in a photo as ``read(_:)`` does, and also returns the straightened image it read.
+    ///
+    /// - Parameter photo: A photo of the front of a cheque, at about 300 dpi or more across the cheque.
+    /// - Returns: The cheque's image and its reading.
+    /// - Throws: The same errors as ``read(_:)``.
+    @concurrent
+    @_spi(Experimental) public func readCheque(in photo: CGImage) async throws -> ReadCheque {
         guard let corners = try ChequeDetector.corners(in: photo) else { throw ReadError.chequeNotFound }
         let corrected = try PerspectiveCorrector.corrected(photo, corners: corners)
         // Detected corners can sit a few pixels outside the cheque: trim 1% of each edge so that no background is left
@@ -44,17 +62,22 @@ public struct ChequeReader: Sendable {
         let bounds = CGRect(x: 0, y: 0, width: corrected.width, height: corrected.height)
         let cheque =
             corrected.cropping(to: bounds.insetBy(dx: bounds.width / 100, dy: bounds.height / 100)) ?? corrected
-        let strip = Self.lineStrip(of: cheque)
+        return ReadCheque(image: corrected, reading: try Self.reading(of: cheque))
+    }
 
-        let reading = Self.agreedReading { tenths in
-            let image = GreyImage(Self.rotated(strip, byDegrees: Double(tenths) / 10))
+    /// Reads the CMC-7 line of a straightened cheque, after 1% of each edge was trimmed.
+    private static func reading(of cheque: CGImage) throws -> CMC7Reading {
+        let strip = lineStrip(of: cheque)
+
+        let reading = agreedReading { tenths in
+            let image = GreyImage(rotated(strip, byDegrees: Double(tenths) / 10))
             guard let band = image.bandRows() else { return nil }
             let digits = CMC7Decoder.text(bars: image.bars(in: band)).filter { $0.isASCII && $0.isNumber }
             return (try? CMC7Line(parsing: digits)).map { CMC7Reading(line: $0) }
         }
         if let reading, reading.isVerified { return reading }
         // Blur can merge the bars that the search tells apart, so what it could not verify is matched as a whole.
-        if let matched = Self.matchedReading(in: GreyImage(strip)) { return matched }
+        if let matched = matchedReading(in: GreyImage(strip)) { return matched }
         guard let reading else { throw ReadError.lineNotFound }
         return reading
     }

@@ -3,7 +3,7 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import Testing
 
-@testable import ChequeKit
+@_spi(Experimental) @testable import ChequeKit
 
 struct ChequeReaderTests {
     @Test("Reads the CMC-7 line of a specimen photographed in perspective")
@@ -18,6 +18,24 @@ struct ChequeReaderTests {
         // THEN
         #expect(reading.isVerified)
         #expect(reading.line == (try CMC7Line(parsing: Fixtures.specimenLine)))
+    }
+
+    @Test("Returns the cheque it read, cropped and straightened, with its reading")
+    func returnsStraightenedCheque() async throws {
+        // GIVEN
+        let photo = SyntheticSpecimen.photo(
+            of: SyntheticSpecimen.make(), at: Self.perspective, size: CGSize(width: 3840, height: 2400))
+
+        // WHEN
+        let cheque = try await ChequeReader().readCheque(in: photo)
+
+        // THEN
+        let aspectRatio = CGFloat(cheque.image.width) / CGFloat(cheque.image.height)
+        #expect(cheque.image.width < photo.width)
+        #expect(abs(aspectRatio - ChequeSize.aspectRatio) < 0.01)
+        #expect(cheque.reading.line == (try CMC7Line(parsing: Fixtures.specimenLine)))
+        // The image alone still reads, so it holds the whole cheque.
+        #expect(try await ChequeReader().read(cheque.image) == cheque.reading)
     }
 
     @Test("Reads the CMC-7 line of a specimen photographed in dim or bright light", arguments: [-2.0, 1.0, 1.5])

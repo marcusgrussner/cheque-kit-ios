@@ -29,8 +29,8 @@ struct ContentView: View {
                     Section("Camera scan") {
                         Text(
                             String(format: "Accepted after %.1f s and %d images read", scan.seconds, scan.imagesRead))
-                        Text("Photo: \(scan.photo.width) × \(scan.photo.height) pixels")
-                        Image(decorative: scan.photo, scale: 1).resizable().scaledToFit()
+                        Text("Cheque: \(scan.cheque.width) × \(scan.cheque.height) pixels")
+                        Image(decorative: scan.cheque, scale: 1).resizable().scaledToFit()
                     }
                     ReadingSection(reading: scan.reading)
                 }
