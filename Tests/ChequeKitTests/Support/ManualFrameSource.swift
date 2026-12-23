@@ -1,13 +1,15 @@
 import CoreGraphics
 import Foundation
 
-@_spi(Experimental) @testable import ChequeKit
+@testable import ChequeKit
 
 /// A camera the test drives by hand: it delivers a frame only when the test sends one, and a photo it was asked for only
 /// when the test finishes it.
 final class ManualFrameSource: PhotoSource, @unchecked Sendable {
     private let lock = NSLock()
-    private var deliver: (@Sendable (CGImage) -> Void)?
+    private var deliver: (@Sendable (SourceFrame) -> Void)?
+    private var fail: (@Sendable (any Error) -> Void)?
+    private var interruptions = 0
     private var stopped = false
     private let starts: AsyncStream<Void>
     private let startsContinuation: AsyncStream<Void>.Continuation
@@ -25,8 +27,14 @@ final class ManualFrameSource: PhotoSource, @unchecked Sendable {
         lock.withLock { stopped }
     }
 
-    func start(delivering deliver: @escaping @Sendable (CGImage) -> Void) {
-        lock.withLock { self.deliver = deliver }
+    func start(
+        delivering deliver: @escaping @Sendable (SourceFrame) -> Void,
+        failing fail: @escaping @Sendable (any Error) -> Void
+    ) {
+        lock.withLock {
+            self.deliver = deliver
+            self.fail = fail
+        }
         startsContinuation.yield()
     }
 
@@ -42,8 +50,19 @@ final class ManualFrameSource: PhotoSource, @unchecked Sendable {
 
     /// Delivers a frame, as a camera would when it captures one.
     func send(_ frame: CGImage) {
-        let deliver = lock.withLock { self.deliver }
-        deliver?(frame)
+        let (deliver, interruptions) = lock.withLock { (self.deliver, self.interruptions) }
+        deliver?(SourceFrame(image: frame, interruptions: interruptions))
+    }
+
+    /// Interrupts the source, as a phone call does to a camera: the frames sent afterwards are delivered again.
+    func interrupt() {
+        lock.withLock { interruptions += 1 }
+    }
+
+    /// Ends the frames with an error, as a camera that stops working would.
+    func fail(with error: any Error) {
+        let fail = lock.withLock { self.fail }
+        fail?(error)
     }
 
     func takePhoto() async throws -> CGImage {

@@ -1,4 +1,4 @@
-import ChequeKit
+@_spi(Experimental) import ChequeKit
 import SwiftUI
 
 struct ContentView: View {
@@ -27,12 +27,11 @@ struct ContentView: View {
                 }
                 if let scan {
                     Section("Camera scan") {
-                        Text(
-                            String(format: "Accepted after %.1f s and %d images read", scan.seconds, scan.imagesRead))
-                        Text("Cheque: \(scan.cheque.width) × \(scan.cheque.height) pixels")
-                        Image(decorative: scan.cheque, scale: 1).resizable().scaledToFit()
+                        Text(String(format: "Accepted after %.1f s", scan.seconds))
+                        Text("Cheque: \(scan.front.image.width) × \(scan.front.image.height) pixels")
+                        Image(decorative: scan.front.image, scale: 1).resizable().scaledToFit()
                     }
-                    ReadingSection(reading: scan.reading)
+                    ReadingSection(reading: scan.front.reading)
                 }
                 if let reading {
                     ReadingSection(reading: reading)
