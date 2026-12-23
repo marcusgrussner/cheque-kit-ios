@@ -14,6 +14,28 @@ enum CaptureSupport {
     /// The longest exposure that keeps the bars of a hand-held frame from smearing into each other.
     static let longestSteadyExposure = CMTime(value: 1, timescale: 250)
 
+    /// The most pixels a photo may have: enough for every 12-megapixel camera, whichever shape its photos have.
+    ///
+    /// A photo of 48 megapixels would take about 190 MB in memory, and no such photo has been read yet.
+    static let largestPhotoArea = 16_000_000
+
+    /// What sets apart the camera formats that share a frame size.
+    struct FormatTraits {
+        /// Whether the format films at 30 frames a second or more.
+        var isFastEnough = true
+        /// Whether its frames have 8 bits per colour. The others film in HDR, which the reader has not been tried on.
+        var isEightBit = true
+        /// The size of the photo it takes.
+        var photo: CMVideoDimensions
+        /// Whether its photos get the camera's better processing.
+        var hasHighPhotoQuality = false
+
+        /// What to compare formats by, most important first.
+        fileprivate var rank: [Int] {
+            [isFastEnough ? 1 : 0, isEightBit ? 1 : 0, area(photo), hasHighPhotoQuality ? 1 : 0]
+        }
+    }
+
     /// Whether a camera has a format whose frames are large enough to read.
     static func isSupported(_ camera: AVCaptureDevice) -> Bool {
         smallestReadable(among: camera.formats.map { CMVideoFormatDescriptionGetDimensions($0.formatDescription) })
@@ -33,7 +55,30 @@ enum CaptureSupport {
     /// - Parameter sizes: The frame sizes of a camera's formats.
     /// - Returns: The smallest readable size, or `nil` when none is readable.
     static func smallestReadable(among sizes: [CMVideoDimensions]) -> CMVideoDimensions? {
-        sizes.filter(isReadable).min { Int($0.width) * Int($0.height) < Int($1.width) * Int($1.height) }
+        sizes.filter(isReadable).min { area($0) < area($1) }
+    }
+
+    /// The photo size to ask for: the largest within ``largestPhotoArea``, or the smallest when all are larger.
+    ///
+    /// - Parameter sizes: The photo sizes a camera's format allows.
+    /// - Returns: One of `sizes`, or `nil` when there is none.
+    static func photoSize(among sizes: [CMVideoDimensions]) -> CMVideoDimensions? {
+        sizes.filter { area($0) <= largestPhotoArea }.max { area($0) < area($1) } ?? sizes.min { area($0) < area($1) }
+    }
+
+    /// The position of the best format for frames and a photo, the first one when several are as good.
+    ///
+    /// - Parameter formats: The traits of formats that share a frame size.
+    /// - Returns: The position in `formats`, or `nil` when it is empty.
+    static func bestFormat(among formats: [FormatTraits]) -> Int? {
+        formats.indices.reduce(nil) { best, index in
+            guard let best else { return index }
+            return formats[best].rank.lexicographicallyPrecedes(formats[index].rank) ? index : best
+        }
+    }
+
+    private static func area(_ dimensions: CMVideoDimensions) -> Int {
+        Int(dimensions.width) * Int(dimensions.height)
     }
 
     /// The limit to set on a camera's exposure: ``longestSteadyExposure``, or the nearest one its format allows, since

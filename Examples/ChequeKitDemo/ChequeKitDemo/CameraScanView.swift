@@ -3,20 +3,21 @@ import AVFoundation
 import Combine
 import SwiftUI
 
-/// The outcome of a camera scan: the accepted reading, how long it took and how many frames were read.
+/// The outcome of a camera scan: the accepted photo and reading, how long it took and how many images were read.
 struct CameraScan {
+    let photo: CGImage
     let reading: CMC7Reading
     let seconds: Double
-    let framesRead: Int
+    let imagesRead: Int
 }
 
-/// Scans a cheque with the camera until two frames agree, to check the experimental capture engine on a device.
+/// Scans a cheque with the camera until two frames and a photo agree, to check the experimental capture engine on a device.
 ///
-/// Nothing is saved or logged: frames stay in memory, and the reading is only shown on screen.
+/// Nothing is saved or logged: frames and photos stay in memory, and the outcome is only shown on screen.
 struct CameraScanView: View {
     let onFinish: (CameraScan?) -> Void
 
-    @StateObject private var counter = FrameCounter()
+    @StateObject private var counter = ImageCounter()
     @State private var source: CameraFrameSource?
     @State private var failure: String?
 
@@ -36,7 +37,7 @@ struct CameraScanView: View {
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
                 Spacer()
                 HStack {
-                    Text("Frames read: \(counter.framesRead)").font(.body.monospacedDigit())
+                    Text("Images read: \(counter.imagesRead)").font(.body.monospacedDigit())
                     Spacer()
                     Button("Cancel") { onFinish(nil) }
                 }
@@ -48,7 +49,7 @@ struct CameraScanView: View {
         .task { await scan() }
     }
 
-    /// Asks for the camera, then reads frames until two agree. Leaving the screen cancels the task, which stops the
+    /// Asks for the camera, then scans the front of the cheque. Leaving the screen cancels the task, which stops the
     /// camera.
     private func scan() async {
         guard await AVCaptureDevice.requestAccess(for: .video) else {
@@ -71,22 +72,30 @@ struct CameraScanView: View {
         source = camera
 
         let counter = counter
-        let reader = FrameReader { frame in
+        let scanner = FrontScanner { image in
             await counter.count()
-            return try await ChequeReader().read(frame)
+            return try await ChequeReader().read(image)
         }
         let start = Date()
-        guard let reading = await reader.agreedReading(from: camera) else { return }
-        onFinish(
-            CameraScan(reading: reading, seconds: Date().timeIntervalSince(start), framesRead: counter.framesRead))
+        do {
+            let result = try await scanner.scan(from: camera)
+            onFinish(
+                CameraScan(
+                    photo: result.photo, reading: result.reading, seconds: Date().timeIntervalSince(start),
+                    imagesRead: counter.imagesRead))
+        } catch FrontScanner.ScanError.photosRejected {
+            failure = "The photos did not match what the camera read. Cancel and try again."
+        } catch {
+            // The scan was cancelled: the screen is gone.
+        }
     }
 }
 
-/// Counts the frames the reader reads, for the screen.
-final class FrameCounter: ObservableObject {
-    @Published private(set) var framesRead = 0
+/// Counts the frames and photos the reader reads, for the screen.
+final class ImageCounter: ObservableObject {
+    @Published private(set) var imagesRead = 0
 
     func count() {
-        framesRead += 1
+        imagesRead += 1
     }
 }

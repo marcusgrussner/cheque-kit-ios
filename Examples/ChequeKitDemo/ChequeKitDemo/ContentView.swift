@@ -23,11 +23,14 @@ struct ContentView: View {
                     Button("Scan with the camera") { isScanning = true }
                         .disabled(isReading)
                 } footer: {
-                    Text("Experimental: reads frames until two agree, on a device that films in 4K.")
+                    Text("Experimental: reads frames until two agree, then takes a photo. Needs 4K video.")
                 }
                 if let scan {
                     Section("Camera scan") {
-                        Text(String(format: "Accepted after %.1f s and %d frames read", scan.seconds, scan.framesRead))
+                        Text(
+                            String(format: "Accepted after %.1f s and %d images read", scan.seconds, scan.imagesRead))
+                        Text("Photo: \(scan.photo.width) × \(scan.photo.height) pixels")
+                        Image(decorative: scan.photo, scale: 1).resizable().scaledToFit()
                     }
                     ReadingSection(reading: scan.reading)
                 }
