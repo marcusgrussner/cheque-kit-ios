@@ -1,0 +1,84 @@
+name: Retry CI
+
+# GitHub cancels a job that gets no hosted runner within 15 minutes, which
+# happens often to the macOS job. This runs such a job again. A job that did
+# start is never repeated, so a failing test stays red.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.id }}
+
+jobs:
+  retry:
+    name: Retry
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      actions: write
+    steps:
+      # A re-run started with GITHUB_TOKEN may not trigger this workflow again,
+      # so one job follows the CI run through all its attempts.
+      - name: Run the jobs that got no runner again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+          MAX_ATTEMPTS: 6
+          POLL_SECONDS: 60
+        run: |
+          next=1
+          while true; do
+            if ! run=$(gh api "$RUN"); then
+              sleep "$POLL_SECONDS"
+              continue
+            fi
+            attempt=$(jq .run_attempt <<< "$run")
+            if [[ $(jq -r .status <<< "$run") != completed ]] || (( attempt < next )); then
+              sleep "$POLL_SECONDS"
+              continue
+            fi
+
+            conclusion=$(jq -r .conclusion <<< "$run")
+            if [[ $conclusion != failure ]]; then
+              echo "Attempt $attempt ended with: $conclusion."
+              exit 0
+            fi
+
+            # Every job that did not pass must have been cancelled with no runner.
+            unacquired=$(gh api "$RUN/attempts/$attempt/jobs?per_page=100" | jq '
+              [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]
+              | length > 0 and all(.conclusion == "cancelled" and (.runner_name // "") == "")')
+            if [[ $unacquired != true ]]; then
+              echo "Attempt $attempt has a job that ran and failed. Not retrying."
+              exit 0
+            fi
+
+            # CI keeps one run per branch, so repeating an old run would cancel a newer one.
+            # Forks can use the same branch name, so the repository must match too.
+            superseded=$(gh api --method GET "$(jq -r .workflow_url <<< "$run")/runs" \
+              -f branch="$(jq -r .head_branch <<< "$run")" \
+              -f event="$(jq -r .event <<< "$run")" \
+              -F per_page=100 | jq --argjson run "$run" '
+              any(.workflow_runs[];
+                .head_repository.id == $run.head_repository.id and .run_number > $run.run_number)')
+            if [[ $superseded != false ]]; then
+              echo "A newer CI run exists for this branch. Not retrying."
+              exit 0
+            fi
+
+            if (( attempt >= MAX_ATTEMPTS )); then
+              echo "::error::No runner after $attempt attempts. Re-run the failed jobs later."
+              exit 1
+            fi
+
+            echo "Attempt $attempt got no runner. Starting attempt $((attempt + 1))."
+            gh api --silent --method POST "$RUN/rerun-failed-jobs"
+            next=$((attempt + 1))
+            sleep "$POLL_SECONDS"
+          done
