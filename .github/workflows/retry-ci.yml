@@ -60,11 +60,14 @@ jobs:
             fi
 
             # CI keeps one run per branch, so repeating an old run would cancel a newer one.
-            newest=$(gh api --method GET "$(jq -r .workflow_url <<< "$run")/runs" \
+            # Forks can use the same branch name, so the repository must match too.
+            superseded=$(gh api --method GET "$(jq -r .workflow_url <<< "$run")/runs" \
               -f branch="$(jq -r .head_branch <<< "$run")" \
               -f event="$(jq -r .event <<< "$run")" \
-              -F per_page=1 --jq '.workflow_runs[0].id')
-            if [[ $newest != $(jq .id <<< "$run") ]]; then
+              -F per_page=100 | jq --argjson run "$run" '
+              any(.workflow_runs[];
+                .head_repository.id == $run.head_repository.id and .run_number > $run.run_number)')
+            if [[ $superseded != false ]]; then
               echo "A newer CI run exists for this branch. Not retrying."
               exit 0
             fi
