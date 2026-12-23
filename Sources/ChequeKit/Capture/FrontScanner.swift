@@ -12,14 +12,6 @@ import CoreGraphics
 /// when it gives the reading the frames agreed on, which ties the image to its reading. Any other photo is discarded
 /// and the scan goes back to the frames, where two new ones must agree.
 @_spi(Experimental) public struct FrontScanner: Sendable {
-    /// A photo of the front together with the verified reading that it and two frames gave.
-    public struct ReadPhoto: Sendable {
-        /// The photo as the camera took it.
-        public let photo: CGImage
-        /// The verified reading.
-        public let reading: CMC7Reading
-    }
-
     /// The reason a scan ended without a photo.
     public enum ScanError: Error, Hashable {
         /// As many photos as ``FrontScanner/photoLimit`` failed or did not give the reading the frames agreed on.
@@ -29,13 +21,16 @@ import CoreGraphics
     /// The number of photos a scan takes before it gives up.
     public static let photoLimit = 3
 
-    private let read: @Sendable (CGImage) async throws -> CMC7Reading
+    private let read: @Sendable (CGImage) async throws -> ChequeReader.ReadCheque
 
     /// Creates a scanner.
     ///
-    /// - Parameter read: Reads one frame or photo. By default, a ``ChequeReader``.
-    public init(read: @escaping @Sendable (CGImage) async throws -> CMC7Reading = { try await ChequeReader().read($0) })
-    {
+    /// - Parameter read: Reads the cheque in one frame or photo. By default, a ``ChequeReader``.
+    public init(
+        read: @escaping @Sendable (CGImage) async throws -> ChequeReader.ReadCheque = {
+            try await ChequeReader().readCheque(in: $0)
+        }
+    ) {
         self.read = read
     }
 
@@ -44,10 +39,10 @@ import CoreGraphics
     /// The source keeps running while a photo is taken and read, so that a rejected photo costs no restart.
     ///
     /// - Parameter source: The source of frames and photos.
-    /// - Returns: The photo and its verified reading.
+    /// - Returns: The cheque, cropped from the photo and straightened, and its verified reading.
     /// - Throws: ``ScanError/photosRejected`` when no photo repeats the reading of the frames, or `CancellationError`
     ///   when the task is cancelled, even while a photo is being taken or read.
-    public func scan(from source: some PhotoSource) async throws -> ReadPhoto {
+    public func scan(from source: some PhotoSource) async throws -> ChequeReader.ReadCheque {
         let (frames, continuation) = AsyncStream.makeStream(of: CGImage.self, bufferingPolicy: .bufferingNewest(1))
         source.start { continuation.yield($0) }
         defer {
@@ -55,11 +50,11 @@ import CoreGraphics
             continuation.finish()
         }
 
-        let frameReader = FrameReader(read: read)
+        let frameReader = FrameReader { [read] in try await read($0).reading }
         for _ in 1...Self.photoLimit {
             // Without an agreed reading the frames have ended, which only happens when the task is cancelled.
             guard let agreed = await frameReader.agreedReading(in: frames) else { throw CancellationError() }
-            let accepted = await photo(from: source, matching: agreed)
+            let accepted = await cheque(from: source, matching: agreed)
             // Neither a photo nor a read stops when the task is cancelled, so either can finish after it.
             try Task.checkCancellation()
             if let accepted { return accepted }
@@ -69,11 +64,14 @@ import CoreGraphics
 
     /// Takes a photo and reads it.
     ///
-    /// - Returns: The photo, or `nil` when it fails, cannot be read or gives another reading than `agreed`.
-    private func photo(from source: some PhotoSource, matching agreed: CMC7Reading) async -> ReadPhoto? {
+    /// - Returns: The cheque in the photo, or `nil` when the photo fails, cannot be read or gives another reading than
+    ///   `agreed`.
+    private func cheque(
+        from source: some PhotoSource, matching agreed: CMC7Reading
+    ) async -> ChequeReader.ReadCheque? {
         guard let photo = try? await source.takePhoto(), !Task.isCancelled,
-            let reading = try? await read(photo), reading == agreed
+            let cheque = try? await read(photo), cheque.reading == agreed
         else { return nil }
-        return ReadPhoto(photo: photo, reading: reading)
+        return cheque
     }
 }

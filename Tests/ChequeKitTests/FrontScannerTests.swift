@@ -7,8 +7,11 @@ struct FrontScannerTests {
     /// The width of the photo, which tells it apart from the frames.
     private static let photoWidth = 100
 
-    @Test("Returns the photo that gives the reading the frames agreed on")
-    func returnsMatchingPhoto() async throws {
+    /// The width of the cheque read in a photo, which tells it apart from the photo itself.
+    private static func chequeWidth(inPhoto width: Int) -> Int { width / 2 + 1 }
+
+    @Test("Returns the cheque read in the photo that gives the reading the frames agreed on")
+    func returnsChequeOfMatchingPhoto() async throws {
         // GIVEN
         var scan = await Scan.started()
         let specimen = try Self.specimen()
@@ -19,7 +22,7 @@ struct FrontScannerTests {
 
         // THEN
         let result = try await scan.task.value
-        #expect(result.photo.width == Self.photoWidth)
+        #expect(result.image.width == Self.chequeWidth(inPhoto: Self.photoWidth))
         #expect(result.reading == specimen)
         #expect(scan.source.isStopped)
     }
@@ -165,14 +168,17 @@ struct FrontScannerTests {
     private struct Scan {
         let source: ManualFrameSource
         let reading: SteppedFrameReading
-        let task: Task<FrontScanner.ReadPhoto, any Error>
+        let task: Task<ChequeReader.ReadCheque, any Error>
         var started: AsyncStream<Int>.Iterator
 
         /// Starts a scan and waits until it has started its source.
         static func started() async -> Scan {
             let source = ManualFrameSource()
             let reading = SteppedFrameReading()
-            let scanner = FrontScanner(read: reading.read)
+            let scanner = FrontScanner { image in
+                let cheque = SteppedFrameReading.frame(FrontScannerTests.chequeWidth(inPhoto: image.width))
+                return ChequeReader.ReadCheque(image: cheque, reading: try await reading.read(image))
+            }
             let task = Task { try await scanner.scan(from: source) }
             await source.waitUntilStarted()
             return Scan(

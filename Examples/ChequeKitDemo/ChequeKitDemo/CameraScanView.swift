@@ -3,9 +3,9 @@ import AVFoundation
 import Combine
 import SwiftUI
 
-/// The outcome of a camera scan: the accepted photo and reading, how long it took and how many images were read.
+/// The outcome of a camera scan: the accepted cheque and reading, how long it took and how many images were read.
 struct CameraScan {
-    let photo: CGImage
+    let cheque: CGImage
     let reading: CMC7Reading
     let seconds: Double
     let imagesRead: Int
@@ -74,14 +74,14 @@ struct CameraScanView: View {
         let counter = counter
         let scanner = FrontScanner { image in
             await counter.count()
-            return try await ChequeReader().read(image)
+            return try await ChequeReader().readCheque(in: image)
         }
         let start = Date()
         do {
             let result = try await scanner.scan(from: camera)
             onFinish(
                 CameraScan(
-                    photo: result.photo, reading: result.reading, seconds: Date().timeIntervalSince(start),
+                    cheque: result.image, reading: result.reading, seconds: Date().timeIntervalSince(start),
                     imagesRead: counter.imagesRead))
         } catch FrontScanner.ScanError.photosRejected {
             failure = "The photos did not match what the camera read. Cancel and try again."
