@@ -39,8 +39,8 @@ protocol FrameSource: Sendable {
 struct FrameReader: Sendable {
     /// Reads one frame.
     let read: @Sendable (CGImage) async throws -> CMC7Reading
-    /// Looks at each frame just before it is read, without a say in what the reader accepts.
-    var willRead: @Sendable (SourceFrame) async -> Void = { _ in }
+    /// Whether a frame is good enough to read. One that is not starts the agreement over.
+    var isWorthReading: @Sendable (SourceFrame) async -> Bool = { _ in true }
 
     /// Reads frames until two consecutive ones agree, leaving their source running.
     ///
@@ -55,7 +55,10 @@ struct FrameReader: Sendable {
                 agreement = FrameAgreement()
                 interruptions = frame.interruptions
             }
-            await willRead(frame)
+            guard await isWorthReading(frame) else {
+                agreement = FrameAgreement()
+                continue
+            }
             let reading = try? await read(frame.image)
             // A read does not stop when the task is cancelled, so it can finish after the scan was cancelled.
             guard !Task.isCancelled else { return nil }
