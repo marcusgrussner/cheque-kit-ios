@@ -67,11 +67,11 @@ _Avoid_: DV, verification digit
 ### Capturing a cheque
 
 **Capture**:
-An image of one side of a cheque that passed every quality check, cropped and perspective-corrected.
+An image of one side of a cheque that was accepted, cropped and perspective-corrected: for having no quality issue and, on the front, for its CMC-7 reading.
 _Avoid_: Photo, snapshot, scan
 
 **Quality issue**:
-A reason an image is not yet acceptable as a capture, such as blur, glare or a missing corner.
+A reason an image is not good enough yet, such as blur, glare or a missing corner. It guides the user, and keeps the image from becoming a capture until it is gone.
 _Avoid_: Error, warning
 
 **CMC-7 reading**:

@@ -48,10 +48,10 @@ final class ManualFrameSource: PhotoSource, @unchecked Sendable {
         _ = await iterator.next()
     }
 
-    /// Delivers a frame, as a camera would when it captures one.
-    func send(_ frame: CGImage) {
+    /// Delivers a frame taken at `time`, as a camera would when it captures one.
+    func send(_ frame: CGImage, at time: TimeInterval = 0) {
         let (deliver, interruptions) = lock.withLock { (self.deliver, self.interruptions) }
-        deliver?(SourceFrame(image: frame, interruptions: interruptions))
+        deliver?(SourceFrame(image: frame, interruptions: interruptions, time: time))
     }
 
     /// Interrupts the source, as a phone call does to a camera: the frames sent afterwards are delivered again.

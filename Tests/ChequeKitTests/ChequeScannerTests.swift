@@ -24,6 +24,29 @@
             #expect(front.reading.isVerified)
         }
 
+        @Test("Passes the quality issues of the frames on")
+        func reportsIssues() async throws {
+            // GIVEN
+            let view = SteppedView()
+            let (source, reads, scanner) = try Self.make(view: view)
+            let reports = Reports()
+            let scan = Task { try await scanner.scanFront { await reports.add($0) } }
+            await source.waitUntilStarted()
+
+            // WHEN
+            for time in [0, 1] {
+                source.send(SteppedFrameReading.frame(SteppedView.darkWidth), at: Double(time))
+                await view.waitUntilDarkSeen()
+            }
+            await Self.agree(source, reads)
+            await source.waitUntilPhotoRequested()
+            source.finishPhoto(with: .success(SteppedFrameReading.frame(100)))
+
+            // THEN
+            _ = try await scan.value
+            #expect(await reports.all == [[.tooDark]])
+        }
+
         @Test("Refuses a second scan while one is in progress, which goes on")
         func refusesSecondScan() async throws {
             // GIVEN
@@ -87,14 +110,18 @@
         /// A scanner over a source the test drives, whose images all give the same verified reading.
         ///
         /// - Returns: The source, a signal for each image as the scanner starts reading it, and the scanner.
-        private static func make() throws -> (ManualFrameSource, AsyncStream<Void>, ChequeScanner) {
+        private static func make(
+            view: SteppedView = SteppedView()
+        ) throws -> (ManualFrameSource, AsyncStream<Void>, ChequeScanner) {
             let source = ManualFrameSource()
             let (reads, continuation) = AsyncStream.makeStream(of: Void.self)
             let specimen = CMC7Reading(line: try CMC7Line(parsing: Fixtures.specimenLine))
-            let scanner = FrontScanner { image in
-                continuation.yield()
-                return ChequeReader.ReadCheque(image: image, reading: specimen)
-            }
+            let scanner = FrontScanner(
+                view: view.view,
+                read: { image in
+                    continuation.yield()
+                    return ChequeReader.ReadCheque(image: image, reading: specimen)
+                })
             return (source, reads, ChequeScanner(source: source, session: AVCaptureSession(), scanner: scanner))
         }
 

@@ -11,7 +11,9 @@
     /// guard await AVCaptureDevice.requestAccess(for: .video) else { return }
     /// let scanner = try ChequeScanner()
     /// previewLayer.session = scanner.session
-    /// let front = try await scanner.scanFront()
+    /// let front = try await scanner.scanFront { @MainActor issues in
+    ///     showGuidance(for: issues)
+    /// }
     /// ```
     ///
     /// Frames and photos stay in memory. The cheque reads upright when the phone is held sideways with its top to the
@@ -36,7 +38,7 @@
             case alreadyScanning
             /// The camera stopped with an error. A new scan starts it again.
             case cameraFailed
-            /// Several photos in a row failed or did not give the reading the camera's frames agreed on.
+            /// Several photos in a row failed, had a quality issue or did not give the reading the camera's frames agreed on.
             case photosRejected
         }
 
@@ -90,13 +92,20 @@
         /// goes on by itself afterwards, with two new frames to agree. There is no time limit: cancel the task to end the
         /// scan. A cancelled scan ends once the frame or photo in progress is done, and only then can another start.
         ///
+        /// The scan also waits while the cheque is cut off, too far, too dark or too bright, even if its line could be
+        /// read, so that the rest of the image can be read too. Tell the user what to change through `report`.
+        ///
+        /// - Parameter report: Receives the quality issues of what the camera sees each time they change, starting from
+        ///   none; an empty set means that they are gone. The scan waits for it, so it should return soon.
         /// - Returns: The cheque's image and its verified reading.
         /// - Throws: ``ScanError``, or `CancellationError` when the task is cancelled.
-        public func scanFront() async throws -> FrontScan {
+        public func scanFront(
+            reportingIssues report: @escaping @Sendable (Set<QualityIssue>) async -> Void = { _ in }
+        ) async throws -> FrontScan {
             guard activity.begin() else { throw ScanError.alreadyScanning }
             defer { activity.end() }
             do {
-                let cheque = try await scanner.scan(from: source)
+                let cheque = try await scanner.scan(from: source, reportingIssues: report)
                 return FrontScan(image: cheque.image, reading: cheque.reading)
             } catch let error as FrontScanner.ScanError {
                 switch error {

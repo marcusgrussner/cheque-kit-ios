@@ -16,6 +16,7 @@ struct CameraScanView: View {
 
     @State private var scanner: ChequeScanner?
     @State private var failure: String?
+    @State private var issues: Set<QualityIssue> = []
 
     private static let instruction =
         "Lay the cheque on a dark surface. Hold the phone sideways, top to the left, and fit the cheque in the outline."
@@ -28,7 +29,7 @@ struct CameraScanView: View {
                 ChequeOutline().ignoresSafeArea()
             }
             VStack {
-                Text(failure ?? Self.instruction)
+                Text(failure ?? Self.guidance(for: issues) ?? Self.instruction)
                     .padding(8)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
                 Spacer()
@@ -53,13 +54,26 @@ struct CameraScanView: View {
             let scanner = try ChequeScanner()
             self.scanner = scanner
             let start = Date()
-            let front = try await scanner.scanFront()
+            let front = try await scanner.scanFront { @MainActor issues in
+                self.issues = issues
+            }
             onFinish(CameraScan(front: front, seconds: Date().timeIntervalSince(start)))
         } catch is CancellationError {
             // The screen is gone.
         } catch {
             failure = Self.message(for: error)
         }
+    }
+
+    /// What to ask for first, as one change at a time is easier to follow.
+    private static func guidance(for issues: Set<QualityIssue>) -> String? {
+        if issues.contains(.cutOff) { return "Fit the whole cheque in the outline." }
+        if issues.contains(.tooFar) { return "Move closer to the cheque." }
+        if issues.contains(.tooDark) { return "Find more light." }
+        if issues.contains(.tooBright) { return "Find a place with less light." }
+        if issues.contains(.moving) { return "Hold the phone still." }
+        // Without a cheque in view, the instruction says what to do.
+        return nil
     }
 
     private static func message(for error: any Error) -> String {

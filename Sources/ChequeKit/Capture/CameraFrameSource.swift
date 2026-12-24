@@ -253,7 +253,10 @@
             guard let receiver, let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
                 let image = FrameConversion.image(from: pixelBuffer)
             else { return }
-            receiver.deliver(SourceFrame(image: image, interruptions: lock.withLock { interruptions }))
+            receiver.deliver(
+                SourceFrame(
+                    image: image, interruptions: lock.withLock { interruptions },
+                    time: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds))
         }
     }
 

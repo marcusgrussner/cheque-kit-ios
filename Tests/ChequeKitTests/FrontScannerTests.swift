@@ -1,7 +1,7 @@
 import CoreGraphics
 import Testing
 
-@testable import ChequeKit
+@_spi(Experimental) @testable import ChequeKit
 
 struct FrontScannerTests {
     /// The width of the photo, which tells it apart from the frames.
@@ -212,27 +212,95 @@ struct FrontScannerTests {
         #expect(scan.source.isStopped)
     }
 
+    @Test("Does not read a frame with an issue, and starts the agreement over")
+    func holdsBackOnFrameWithIssue() async throws {
+        // GIVEN
+        var scan = await Scan.started()
+        let specimen = try Self.specimen()
+        scan.source.send(SteppedFrameReading.frame(1))
+        var framesRead = [await scan.started.next()]
+        scan.reading.finish(with: .success(specimen))
+
+        // WHEN
+        scan.source.send(SteppedFrameReading.frame(SteppedView.darkWidth))
+        await scan.view.waitUntilDarkSeen()
+        for number in 2...3 {
+            scan.source.send(SteppedFrameReading.frame(number))
+            framesRead.append(await scan.started.next())
+            scan.reading.finish(with: .success(specimen))
+        }
+        await scan.takePhoto(reading: .success(specimen))
+
+        // THEN
+        #expect(framesRead == [1, 2, 3])
+        #expect(try await scan.task.value.reading == specimen)
+    }
+
+    @Test("Goes back to the frames when the photo has an issue")
+    func startsOverAfterPhotoWithIssue() async throws {
+        // GIVEN
+        var scan = await Scan.started()
+        let specimen = try Self.specimen()
+        await scan.agree(on: specimen)
+
+        // WHEN
+        await scan.source.waitUntilPhotoRequested()
+        scan.source.finishPhoto(with: .success(SteppedFrameReading.frame(SteppedView.darkWidth)))
+        await scan.agree(on: specimen)
+        await scan.takePhoto(reading: .success(specimen))
+
+        // THEN
+        #expect(try await scan.task.value.image.width == Self.chequeWidth(inPhoto: Self.photoWidth))
+    }
+
+    @Test("Reports the issues of its frames")
+    func reportsIssues() async throws {
+        // GIVEN
+        let specimen = try Self.specimen()
+        let reports = Reports()
+        var scan = await Scan.started(reportingIssues: { await reports.add($0) })
+
+        // WHEN
+        for time in [0, 1] {
+            scan.source.send(SteppedFrameReading.frame(SteppedView.darkWidth), at: Double(time))
+            await scan.view.waitUntilDarkSeen()
+        }
+        await scan.agree(on: specimen)
+        await scan.takePhoto(reading: .success(specimen))
+
+        // THEN
+        _ = try await scan.task.value
+        #expect(await reports.all == [[.tooDark]])
+    }
+
     // MARK: - Scan
 
     /// A scan in progress, whose frames, photos and reads the test drives.
     private struct Scan {
         let source: ManualFrameSource
         let reading: SteppedFrameReading
+        let view: SteppedView
         let task: Task<ChequeReader.ReadCheque, any Error>
         var started: AsyncStream<Int>.Iterator
 
         /// Starts a scan and waits until it has started its source.
-        static func started() async -> Scan {
+        static func started(
+            reportingIssues report: @escaping @Sendable (Set<QualityIssue>) async -> Void = { _ in }
+        ) async -> Scan {
             let source = ManualFrameSource()
             let reading = SteppedFrameReading()
-            let scanner = FrontScanner { image in
-                let cheque = SteppedFrameReading.frame(FrontScannerTests.chequeWidth(inPhoto: image.width))
-                return ChequeReader.ReadCheque(image: cheque, reading: try await reading.read(image))
-            }
-            let task = Task { try await scanner.scan(from: source) }
+            let view = SteppedView()
+            let scanner = FrontScanner(
+                view: view.view,
+                read: { image in
+                    let cheque = SteppedFrameReading.frame(FrontScannerTests.chequeWidth(inPhoto: image.width))
+                    return ChequeReader.ReadCheque(image: cheque, reading: try await reading.read(image))
+                })
+            let task = Task { try await scanner.scan(from: source, reportingIssues: report) }
             await source.waitUntilStarted()
             return Scan(
-                source: source, reading: reading, task: task, started: reading.startedFrames.makeAsyncIterator())
+                source: source, reading: reading, view: view, task: task,
+                started: reading.startedFrames.makeAsyncIterator())
         }
 
         /// Sends two frames that both give `agreed`.

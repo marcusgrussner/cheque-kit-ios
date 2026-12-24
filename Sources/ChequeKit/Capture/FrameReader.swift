@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// One frame of a source, with what the engine needs to know about when it was taken.
 struct SourceFrame: Sendable {
@@ -7,6 +8,8 @@ struct SourceFrame: Sendable {
     /// taken in a row. The count travels with the frame because only the latest frame is kept: an interruption reported
     /// on its own could be dropped.
     let interruptions: Int
+    /// When the source took the frame, in seconds of its own clock.
+    let time: TimeInterval
 }
 
 /// A source of frames for the capture engine, such as the camera.
@@ -36,6 +39,8 @@ protocol FrameSource: Sendable {
 struct FrameReader: Sendable {
     /// Reads one frame.
     let read: @Sendable (CGImage) async throws -> CMC7Reading
+    /// Whether a frame is good enough to read. One that is not starts the agreement over.
+    var isWorthReading: @Sendable (SourceFrame) async -> Bool = { _ in true }
 
     /// Reads frames until two consecutive ones agree, leaving their source running.
     ///
@@ -49,6 +54,10 @@ struct FrameReader: Sendable {
             if frame.interruptions != interruptions {
                 agreement = FrameAgreement()
                 interruptions = frame.interruptions
+            }
+            guard await isWorthReading(frame) else {
+                agreement = FrameAgreement()
+                continue
             }
             let reading = try? await read(frame.image)
             // A read does not stop when the task is cancelled, so it can finish after the scan was cancelled.
