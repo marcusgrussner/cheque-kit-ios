@@ -1,7 +1,7 @@
 import CoreGraphics
 import Testing
 
-@testable import ChequeKit
+@_spi(Experimental) @testable import ChequeKit
 
 struct FrontScannerTests {
     /// The width of the photo, which tells it apart from the frames.
@@ -212,6 +212,22 @@ struct FrontScannerTests {
         #expect(scan.source.isStopped)
     }
 
+    @Test("Reports the quality issues of its frames, and still accepts the reading they agree on")
+    func reportsIssuesWithoutHoldingBack() async throws {
+        // GIVEN
+        let specimen = try Self.specimen()
+        let reports = Reports()
+        var scan = await Scan.started(reportingIssues: { await reports.add($0) })
+
+        // WHEN
+        await scan.agree(on: specimen)
+        await scan.takePhoto(reading: .success(specimen))
+
+        // THEN
+        #expect(try await scan.task.value.reading == specimen)
+        #expect(await reports.all == [[.chequeNotFound]])
+    }
+
     // MARK: - Scan
 
     /// A scan in progress, whose frames, photos and reads the test drives.
@@ -222,14 +238,20 @@ struct FrontScannerTests {
         var started: AsyncStream<Int>.Iterator
 
         /// Starts a scan and waits until it has started its source.
-        static func started() async -> Scan {
+        ///
+        /// No frame shows a cheque to the check of quality issues.
+        static func started(
+            reportingIssues report: (@Sendable (Set<QualityIssue>) async -> Void)? = nil
+        ) async -> Scan {
             let source = ManualFrameSource()
             let reading = SteppedFrameReading()
-            let scanner = FrontScanner { image in
-                let cheque = SteppedFrameReading.frame(FrontScannerTests.chequeWidth(inPhoto: image.width))
-                return ChequeReader.ReadCheque(image: cheque, reading: try await reading.read(image))
-            }
-            let task = Task { try await scanner.scan(from: source) }
+            let scanner = FrontScanner(
+                view: { _ in nil },
+                read: { image in
+                    let cheque = SteppedFrameReading.frame(FrontScannerTests.chequeWidth(inPhoto: image.width))
+                    return ChequeReader.ReadCheque(image: cheque, reading: try await reading.read(image))
+                })
+            let task = Task { try await scanner.scan(from: source, reportingIssues: report) }
             await source.waitUntilStarted()
             return Scan(
                 source: source, reading: reading, task: task, started: reading.startedFrames.makeAsyncIterator())

@@ -24,16 +24,21 @@ struct FrontScanner: Sendable {
     /// The number of photos a scan takes before it gives up.
     static let photoLimit = 3
 
+    private let view: @Sendable (SourceFrame) throws -> ChequeView?
     private let read: @Sendable (CGImage) async throws -> ChequeReader.ReadCheque
 
     /// Creates a scanner.
     ///
-    /// - Parameter read: Reads the cheque in one frame or photo. By default, a ``ChequeReader``.
+    /// - Parameters:
+    ///   - view: Finds the cheque in a frame, to tell its quality issues.
+    ///   - read: Reads the cheque in one frame or photo. By default, a ``ChequeReader``.
     init(
+        view: @escaping @Sendable (SourceFrame) throws -> ChequeView? = { try ChequeView(in: $0) },
         read: @escaping @Sendable (CGImage) async throws -> ChequeReader.ReadCheque = {
             try await ChequeReader().readCheque(in: $0)
         }
     ) {
+        self.view = view
         self.read = read
     }
 
@@ -41,11 +46,18 @@ struct FrontScanner: Sendable {
     ///
     /// The source keeps running while a photo is taken and read, so that a rejected photo costs no restart.
     ///
-    /// - Parameter source: The source of frames and photos.
+    /// Quality issues only guide the user: a frame that has some is read all the same, and accepted if it can be read.
+    ///
+    /// - Parameters:
+    ///   - source: The source of frames and photos.
+    ///   - report: Receives the quality issues of the frames each time they change, starting from none. Without it, no
+    ///     frame is checked for them.
     /// - Returns: The cheque, cropped from the photo and straightened, and its verified reading.
     /// - Throws: ``ScanError``, or `CancellationError` when the task is cancelled, even while a photo is being taken or
     ///   read.
-    func scan(from source: some PhotoSource) async throws -> ChequeReader.ReadCheque {
+    func scan(
+        from source: some PhotoSource, reportingIssues report: (@Sendable (Set<QualityIssue>) async -> Void)? = nil
+    ) async throws -> ChequeReader.ReadCheque {
         let (frames, continuation) = AsyncThrowingStream.makeStream(
             of: SourceFrame.self, bufferingPolicy: .bufferingNewest(1))
         source.start(
@@ -56,7 +68,11 @@ struct FrontScanner: Sendable {
             continuation.finish()
         }
 
-        let frameReader = FrameReader { [read] in try await read($0).reading }
+        var frameReader = FrameReader { [read] in try await read($0).reading }
+        if let report {
+            let monitor = QualityMonitor(view: view, report: report)
+            frameReader.willRead = { await monitor.check($0) }
+        }
         for _ in 1...Self.photoLimit {
             let agreement: CMC7Reading?
             do {

@@ -8,17 +8,27 @@ struct GreyImage {
     private let pixels: [UInt8]
 
     init(_ image: CGImage) {
-        width = image.width
-        height = image.height
-        var pixels = [UInt8](repeating: 255, count: image.width * image.height)
+        self.init(image, width: image.width, height: image.height)
+    }
+
+    /// Creates a copy of `image` resized to `width` by `height` pixels.
+    init(_ image: CGImage, width: Int, height: Int) {
+        self.width = width
+        self.height = height
+        var pixels = [UInt8](repeating: 255, count: width * height)
         pixels.withUnsafeMutableBytes { buffer in
             let context = CGContext(
-                data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
-                bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(),
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
                 bitmapInfo: CGImageAlphaInfo.none.rawValue)
-            context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            context?.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         }
         self.pixels = pixels
+    }
+
+    /// The grey of the pixel at `x`, `y`, or of the nearest pixel when it is outside the image.
+    func grey(x: Int, y: Int) -> Int {
+        Int(pixels[min(max(y, 0), height - 1) * width + min(max(x, 0), width - 1)])
     }
 
     /// The rows of the CMC-7 line: the lowest run of rows that look like printed text, or `nil` when there is none.
