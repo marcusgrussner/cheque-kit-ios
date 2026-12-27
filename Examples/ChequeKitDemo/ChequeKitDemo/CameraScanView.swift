@@ -2,24 +2,32 @@ import AVFoundation
 @_spi(Experimental) import ChequeKit
 import SwiftUI
 
-/// The outcome of a camera scan: the front of the cheque and how long it took.
+/// The outcome of a camera scan: both sides of the cheque and how long each took.
 struct CameraScan {
     let front: ChequeScanner.FrontScan
-    let seconds: Double
+    let frontSeconds: Double
+    let back: ChequeScanner.BackScan
+    let backSeconds: Double
 }
 
-/// Scans the front of a cheque with the camera, to check the experimental capture engine on a device.
+/// Scans both sides of a cheque with the camera, to check the experimental capture engine on a device.
 ///
 /// Nothing is saved or logged: frames and photos stay in memory, and the outcome is only shown on screen.
 struct CameraScanView: View {
     let onFinish: (CameraScan?) -> Void
 
     @State private var scanner: ChequeScanner?
+    @State private var front: ChequeScanner.FrontScan?
+    @State private var frontSeconds = 0.0
+    /// Counts the attempts, as a new one starts a new task.
+    @State private var attempt = 0
     @State private var failure: String?
     @State private var issues: Set<QualityIssue> = []
 
     private static let instruction =
         "Lay the cheque on a dark surface. Hold the phone sideways, top to the left, and fit the cheque in the outline."
+
+    private static let backInstruction = "Now turn the cheque over, and fit it in the outline."
 
     var body: some View {
         ZStack {
@@ -29,11 +37,14 @@ struct CameraScanView: View {
                 ChequeOutline().ignoresSafeArea()
             }
             VStack {
-                Text(failure ?? Self.guidance(for: issues) ?? Self.instruction)
+                Text(failure ?? Self.guidance(for: issues) ?? (front == nil ? Self.instruction : Self.backInstruction))
                     .padding(8)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
                 Spacer()
                 HStack {
+                    if scanner != nil, failure != nil {
+                        Button("Try again") { attempt += 1 }
+                    }
                     Spacer()
                     Button("Cancel") { onFinish(nil) }
                 }
@@ -42,22 +53,35 @@ struct CameraScanView: View {
             }
             .padding()
         }
-        .task { await scan() }
+        .task(id: attempt) { await scan() }
     }
 
-    /// Asks for the camera, then scans the front of the cheque. Leaving the screen cancels the task, which stops the
-    /// camera.
+    /// Asks for the camera, then scans the front of the cheque and the back. Another attempt goes on from the front, if
+    /// it was scanned already. Leaving the screen cancels the task, which stops the camera.
     private func scan() async {
+        failure = nil
+        issues = []
         // Without access the scanner says so when it is created.
         _ = await AVCaptureDevice.requestAccess(for: .video)
         do {
-            let scanner = try ChequeScanner()
+            let scanner = try self.scanner ?? ChequeScanner()
             self.scanner = scanner
-            let start = Date()
-            let front = try await scanner.scanFront { @MainActor issues in
-                self.issues = issues
+            let front: ChequeScanner.FrontScan
+            if let scanned = self.front {
+                front = scanned
+            } else {
+                let start = Date()
+                front = try await scanner.scanFront { @MainActor issues in self.issues = issues }
+                frontSeconds = Date().timeIntervalSince(start)
+                self.front = front
+                issues = []
             }
-            onFinish(CameraScan(front: front, seconds: Date().timeIntervalSince(start)))
+            let start = Date()
+            let back = try await scanner.scanBack(after: front) { @MainActor issues in self.issues = issues }
+            onFinish(
+                CameraScan(
+                    front: front, frontSeconds: frontSeconds, back: back,
+                    backSeconds: Date().timeIntervalSince(start)))
         } catch is CancellationError {
             // The screen is gone.
         } catch {
@@ -67,6 +91,7 @@ struct CameraScanView: View {
 
     /// What to ask for first, as one change at a time is easier to follow.
     private static func guidance(for issues: Set<QualityIssue>) -> String? {
+        if issues.contains(.notTurnedOver) { return "Turn the cheque over." }
         if issues.contains(.cutOff) { return "Fit the whole cheque in the outline." }
         if issues.contains(.tooFar) { return "Move closer to the cheque." }
         if issues.contains(.tooDark) { return "Find more light." }
@@ -85,9 +110,9 @@ struct CameraScanView: View {
         case ChequeScanner.SetupError.accessNotGranted:
             "Camera access is off. Turn it on in Settings to scan."
         case ChequeScanner.ScanError.photosRejected:
-            "The photos did not match what the camera read. Cancel and try again."
+            "The photos were not good enough. Try again."
         case ChequeScanner.ScanError.cameraFailed:
-            "The camera stopped working. Cancel and try again."
+            "The camera stopped working. Try again."
         default:
             "The camera could not be set up."
         }

@@ -47,6 +47,32 @@
             #expect(await reports.all == [[.tooDark]])
         }
 
+        @Test("Returns the back of the cheque in the photo")
+        func returnsBack() async throws {
+            // GIVEN
+            let view = SteppedView()
+            let source = ManualFrameSource()
+            let scanner = ChequeScanner(
+                source: source, session: AVCaptureSession(), scanner: FrontScanner(),
+                backScanner: BackScanner(view: { frame, _ in view.view(frame) }, crop: { $0 }))
+            let front = ChequeScanner.FrontScan(
+                image: SteppedFrameReading.frame(1),
+                reading: CMC7Reading(line: try CMC7Line(parsing: Fixtures.specimenLine)))
+            let scan = Task { try await scanner.scanBack(after: front) }
+            await source.waitUntilStarted()
+
+            // WHEN
+            for time in [0, 1] {
+                source.send(SteppedFrameReading.frame(1), at: Double(time))
+                await view.waitUntilSeen()
+            }
+            await source.waitUntilPhotoRequested()
+            source.finishPhoto(with: .success(SteppedFrameReading.frame(100)))
+
+            // THEN
+            #expect(try await scan.value.image.width == 100)
+        }
+
         @Test("Refuses a second scan while one is in progress, which goes on")
         func refusesSecondScan() async throws {
             // GIVEN
@@ -87,7 +113,7 @@
             await source.waitUntilStarted()
 
             // WHEN
-            for _ in 1...FrontScanner.photoLimit {
+            for _ in 1...PhotoScan.photoLimit {
                 await Self.agree(source, reads)
                 await source.waitUntilPhotoRequested()
                 source.finishPhoto(with: .failure(AVError(.unknown)))

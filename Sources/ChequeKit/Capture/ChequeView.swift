@@ -9,6 +9,8 @@ struct ChequeView: Sendable {
     let brightness: Int
     /// When the frame was taken, in seconds of the source's own clock.
     let time: TimeInterval
+    /// Whether the cheque shows its front while its back is wanted.
+    var showsFront = false
 }
 
 extension ChequeView {
@@ -61,9 +63,9 @@ extension ChequeView {
 
     /// How fast the cheque may move across the frame, in widths of the cheque a second.
     ///
-    /// During an exposure of 1/250 s, the longest the camera takes, this smears a cheque 3,300 pixels wide by about
-    /// 3 pixels.
-    static let highestSpeed: CGFloat = 0.25
+    /// On an iPhone 13 Pro, frames lost detail little by little as the cheque moved faster, about a quarter of it above
+    /// 0.25. This limit is a compromise: a cheque held by hand stays below it most of the time.
+    static let highestSpeed: CGFloat = 0.15
 
     /// The quality issues of a frame.
     ///
@@ -84,8 +86,23 @@ extension ChequeView {
         }
         if view.brightness < brightnesses.lowerBound { issues.insert(.tooDark) }
         if view.brightness > brightnesses.upperBound { issues.insert(.tooBright) }
+        if view.showsFront { issues.insert(.notTurnedOver) }
         if let previous, view.speed(since: previous) > highestSpeed { issues.insert(.moving) }
         return issues
+    }
+
+    /// Tells whether a photo shows a cheque without any issue. A single photo cannot tell whether the cheque moves.
+    ///
+    /// - Parameters:
+    ///   - photo: The photo.
+    ///   - find: Finds the cheque in it.
+    /// - Returns: Whether the photo has no issue; `false` when it cannot be processed.
+    static func hasNoIssues(inPhoto photo: CGImage, view find: (SourceFrame) throws -> ChequeView?) -> Bool {
+        do {
+            return issues(of: try find(SourceFrame(image: photo, interruptions: 0, time: 0)), after: nil).isEmpty
+        } catch {
+            return false
+        }
     }
 
     private var points: [CGPoint] {
