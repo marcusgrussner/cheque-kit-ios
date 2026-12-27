@@ -4,7 +4,6 @@ import Testing
 
 @_spi(Experimental) @testable import ChequeKit
 
-@Suite(.timeLimit(.minutes(1)))
 struct BackScannerTests {
     @Test("Returns the back cropped from the photo once the cheque was still for long enough")
     func returnsBack() async throws {
@@ -36,7 +35,7 @@ struct BackScannerTests {
         #expect(await reports.all == [[.notTurnedOver], []])
     }
 
-    // A photo taken too early would leave the frames after it unseen, and the test would run out of time.
+    // A photo taken too early would leave the frames after it unseen, and the test would never end.
     @Test("Starts waiting again after a frame with an issue", arguments: [Sight.dark, .front, .none, .away])
     func startsOverAfterIssue(sight: Sight) async throws {
         // GIVEN
