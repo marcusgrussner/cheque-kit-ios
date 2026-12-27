@@ -104,13 +104,13 @@ struct FrontScannerTests {
         let specimen = try Self.specimen()
 
         // WHEN
-        for _ in 1...FrontScanner.photoLimit {
+        for _ in 1...PhotoScan.photoLimit {
             await scan.agree(on: specimen)
             await scan.failPhoto()
         }
 
         // THEN
-        await #expect(throws: FrontScanner.ScanError.photosRejected) { try await scan.task.value }
+        await #expect(throws: PhotoScan.ScanError.photosRejected) { try await scan.task.value }
         #expect(scan.source.isStopped)
     }
 
@@ -123,7 +123,7 @@ struct FrontScannerTests {
         scan.source.fail(with: SourceFailure())
 
         // THEN
-        await #expect(throws: FrontScanner.ScanError.sourceFailed) { try await scan.task.value }
+        await #expect(throws: PhotoScan.ScanError.sourceFailed) { try await scan.task.value }
         #expect(scan.source.isStopped)
     }
 
@@ -139,7 +139,7 @@ struct FrontScannerTests {
         scan.source.finishPhoto(with: .failure(PhotoFailure()))
 
         // THEN
-        await #expect(throws: FrontScanner.ScanError.sourceFailed) { try await scan.task.value }
+        await #expect(throws: PhotoScan.ScanError.sourceFailed) { try await scan.task.value }
         #expect(scan.source.isStopped)
     }
 
@@ -148,7 +148,7 @@ struct FrontScannerTests {
         // GIVEN
         var scan = await Scan.started()
         let specimen = try Self.specimen()
-        for _ in 1..<FrontScanner.photoLimit {
+        for _ in 1..<PhotoScan.photoLimit {
             await scan.agree(on: specimen)
             await scan.failPhoto()
         }
@@ -160,7 +160,7 @@ struct FrontScannerTests {
         scan.source.finishPhoto(with: .failure(PhotoFailure()))
 
         // THEN
-        await #expect(throws: FrontScanner.ScanError.sourceFailed) { try await scan.task.value }
+        await #expect(throws: PhotoScan.ScanError.sourceFailed) { try await scan.task.value }
         #expect(scan.source.isStopped)
     }
 

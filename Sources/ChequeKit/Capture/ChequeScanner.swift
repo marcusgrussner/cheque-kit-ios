@@ -14,6 +14,10 @@
     /// let front = try await scanner.scanFront { @MainActor issues in
     ///     showGuidance(for: issues)
     /// }
+    /// // Ask the user to turn the cheque over.
+    /// let back = try await scanner.scanBack(after: front) { @MainActor issues in
+    ///     showGuidance(for: issues)
+    /// }
     /// ```
     ///
     /// Frames and photos stay in memory. The cheque reads upright when the phone is held sideways with its top to the
@@ -38,7 +42,8 @@
             case alreadyScanning
             /// The camera stopped with an error. A new scan starts it again.
             case cameraFailed
-            /// Several photos in a row failed, had a quality issue or did not give the reading the camera's frames agreed on.
+            /// Several photos in a row failed, had a quality issue or, on the front, did not give the reading the camera's
+            /// frames agreed on.
             case photosRejected
         }
 
@@ -48,6 +53,14 @@
             public let image: CGImage
             /// The CMC-7 reading, always verified.
             public let reading: CMC7Reading
+        }
+
+        /// The back of a scanned cheque.
+        public struct BackScan: Sendable {
+            /// The cheque alone, cropped from the photo to its edges and with its perspective corrected.
+            ///
+            /// It can be upside down: nothing on a back tells which way up it is.
+            public let image: CGImage
         }
 
         /// Whether the device can scan: it has a back camera whose frames are large enough to read.
@@ -64,6 +77,7 @@
 
         private let source: any PhotoSource
         private let scanner: FrontScanner
+        private let backScanner: BackScanner
         private let activity = ScanActivity()
 
         /// Sets up the back camera, without starting it.
@@ -77,10 +91,14 @@
         }
 
         /// Creates a scanner over any source, so that tests can stand in for the camera.
-        init(source: any PhotoSource, session: AVCaptureSession, scanner: FrontScanner) {
+        init(
+            source: any PhotoSource, session: AVCaptureSession, scanner: FrontScanner,
+            backScanner: BackScanner = BackScanner()
+        ) {
             self.source = source
             self.session = session
             self.scanner = scanner
+            self.backScanner = backScanner
         }
 
         /// Starts the camera and scans the front of a cheque, then stops the camera.
@@ -102,12 +120,44 @@
         public func scanFront(
             reportingIssues report: @escaping @Sendable (Set<QualityIssue>) async -> Void = { _ in }
         ) async throws -> FrontScan {
+            let cheque = try await alone { try await scanner.scan(from: source, reportingIssues: report) }
+            return FrontScan(image: cheque.image, reading: cheque.reading)
+        }
+
+        /// Starts the camera and scans the back of a cheque, then stops the camera.
+        ///
+        /// The scan waits until the cheque is turned over, whole, close, lit and still for about half a second, then
+        /// takes a photo and returns it only when it shows no quality issue either. The camera plays its shutter sound
+        /// for each photo. When the scan fails, it can be repeated with the same `front`.
+        ///
+        /// Nothing on the back tells whose it is: the scan checks that it does not look like the front, but cannot tell
+        /// the back of another cheque.
+        ///
+        /// Interruptions, cancellation and the lack of a time limit are as in ``scanFront(reportingIssues:)``.
+        ///
+        /// - Parameters:
+        ///   - front: The front of the same cheque.
+        ///   - report: Receives the quality issues of what the camera sees each time they change, starting from none; an
+        ///     empty set means that they are gone. The scan waits for it, so it should return soon.
+        /// - Returns: The image of the back.
+        /// - Throws: ``ScanError``, or `CancellationError` when the task is cancelled.
+        public func scanBack(
+            after front: FrontScan,
+            reportingIssues report: @escaping @Sendable (Set<QualityIssue>) async -> Void = { _ in }
+        ) async throws -> BackScan {
+            BackScan(
+                image: try await alone {
+                    try await backScanner.scan(from: source, after: front.image, reportingIssues: report)
+                })
+        }
+
+        /// Runs a scan unless another is in progress, and turns its errors into ``ScanError``.
+        private func alone<Outcome: Sendable>(_ scan: @Sendable () async throws -> Outcome) async throws -> Outcome {
             guard activity.begin() else { throw ScanError.alreadyScanning }
             defer { activity.end() }
             do {
-                let cheque = try await scanner.scan(from: source, reportingIssues: report)
-                return FrontScan(image: cheque.image, reading: cheque.reading)
-            } catch let error as FrontScanner.ScanError {
+                return try await scan()
+            } catch let error as PhotoScan.ScanError {
                 switch error {
                 case .sourceFailed: throw ScanError.cameraFailed
                 case .photosRejected: throw ScanError.photosRejected

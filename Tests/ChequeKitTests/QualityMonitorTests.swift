@@ -50,10 +50,11 @@ struct QualityMonitorTests {
         #expect(await Self.verdicts(of: [.good, .far, .none, .failure, .good]) == [true, false, false, false, true])
     }
 
-    @Test("Lets a frame be read while the cheque moves")
-    func readsMovingCheque() async {
+    @Test("Holds the scan back while the cheque moves, unless movement only guides")
+    func holdsBackOnMovement() async {
         let sights: [Sight] = [.good, .away, .good, .away]
-        #expect(await Self.verdicts(of: sights) == [true, true, true, true])
+        #expect(await Self.verdicts(of: sights) == [true, false, false, false])
+        #expect(await Self.verdicts(of: sights, guidingOnly: [.moving]) == [true, true, true, true])
         #expect(await Self.reports(of: sights) == [[.moving]])
     }
 
@@ -86,16 +87,17 @@ struct QualityMonitorTests {
     }
 
     /// Whether a monitor finds each of `sights` good enough to read.
-    private static func verdicts(of sights: [Sight]) async -> [Bool] {
-        await check(sights, every: 0.4, interruptions: nil).verdicts
+    private static func verdicts(of sights: [Sight], guidingOnly: Set<QualityIssue> = []) async -> [Bool] {
+        await check(sights, every: 0.4, guidingOnly: guidingOnly).verdicts
     }
 
     private static func check(
-        _ sights: [Sight], every interval: Double, interruptions: [Int]?
+        _ sights: [Sight], every interval: Double, interruptions: [Int]? = nil, guidingOnly: Set<QualityIssue> = []
     ) async -> (reports: [Set<QualityIssue>], verdicts: [Bool]) {
         let reports = Reports()
         // The width of a frame tells which sight it shows.
         let monitor = QualityMonitor(
+            guidingOnly: guidingOnly,
             view: { try sights[$0.image.width - 1].view(at: $0.time) }, report: { await reports.add($0) })
         var verdicts: [Bool] = []
         for index in sights.indices {

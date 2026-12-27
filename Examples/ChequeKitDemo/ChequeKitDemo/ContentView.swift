@@ -23,13 +23,12 @@ struct ContentView: View {
                     Button("Scan with the camera") { isScanning = true }
                         .disabled(isReading)
                 } footer: {
-                    Text("Experimental: reads frames until two agree, then takes a photo. Needs 4K video.")
+                    Text("Experimental: scans the front, then the back. Needs 4K video.")
                 }
                 if let scan {
                     Section("Camera scan") {
-                        Text(String(format: "Accepted after %.1f s", scan.seconds))
-                        Text("Cheque: \(scan.front.image.width) × \(scan.front.image.height) pixels")
-                        Image(decorative: scan.front.image, scale: 1).resizable().scaledToFit()
+                        side("Front", scan.front.image, seconds: scan.frontSeconds)
+                        side("Back", scan.back.image, seconds: scan.backSeconds)
                     }
                     ReadingSection(reading: scan.front.reading)
                 }
@@ -56,6 +55,12 @@ struct ContentView: View {
                 scan = outcome
             }
         }
+    }
+
+    @ViewBuilder
+    private func side(_ name: String, _ image: CGImage, seconds: Double) -> some View {
+        Text(String(format: "\(name): %.1f s, %d × %d pixels", seconds, image.width, image.height))
+        Image(decorative: image, scale: 1).resizable().scaledToFit()
     }
 
     /// Marks the app busy from the moment a photo is chosen, so that no second photo can be chosen while the first

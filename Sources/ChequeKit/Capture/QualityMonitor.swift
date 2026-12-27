@@ -12,6 +12,7 @@ actor QualityMonitor {
     /// pixels away would look like a fast movement.
     static let movementTime: TimeInterval = 0.1
 
+    private let guidingOnly: Set<QualityIssue>
     /// Finds the cheque in a frame, if there is one.
     private let view: @Sendable (SourceFrame) throws -> ChequeView?
     private let report: @Sendable (Set<QualityIssue>) async -> Void
@@ -27,19 +28,22 @@ actor QualityMonitor {
     /// Creates a monitor.
     ///
     /// - Parameters:
+    ///   - guidingOnly: The issues that are reported but do not hold the scan back.
     ///   - view: Finds the cheque in a frame.
     ///   - report: Receives the issues each time they change, starting from none. The next frame waits for it.
     init(
+        guidingOnly: Set<QualityIssue> = [],
         view: @escaping @Sendable (SourceFrame) throws -> ChequeView?,
         report: @escaping @Sendable (Set<QualityIssue>) async -> Void
     ) {
+        self.guidingOnly = guidingOnly
         self.view = view
         self.report = report
     }
 
     /// Checks the next frame, and reports the issues if they changed.
     ///
-    /// - Returns: Whether the frame is good enough to read: it could be processed and none of its own issues holds the
+    /// - Returns: Whether the frame is good enough to go on with: it could be processed and none of its own issues holds the
     ///   scan back, whatever was reported.
     func check(_ frame: SourceFrame) async -> Bool {
         let found: ChequeView?
@@ -60,7 +64,7 @@ actor QualityMonitor {
             reported = settled
             await report(settled)
         }
-        return !issues.contains(where: \.holdsScan)
+        return issues.isSubset(of: guidingOnly)
     }
 
     /// The issues of a frame, with its movement measured over at least ``movementTime``.
