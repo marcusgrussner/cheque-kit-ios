@@ -7,9 +7,10 @@ enum SyntheticPhoto {
     /// Draws a photo with a cheque at the given corners, or an empty background when `cheque` is `nil`.
     ///
     /// A `marked` cheque carries a dark mark near its top-left corner, to tell which way up it is.
+    /// A `shaded` photo has the shadow of a hand over its left half, with a hard edge.
     static func make(
         cheque: ChequeCorners?, background: CGFloat = 0.2, size: CGSize = CGSize(width: 2000, height: 1600),
-        marked: Bool = false
+        marked: Bool = false, shaded: Bool = false
     ) -> CGImage {
         let context = CGContext(
             data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
@@ -30,6 +31,15 @@ enum SyntheticPhoto {
                 context.closePath()
                 context.fillPath()
             }
+        }
+        if shaded {
+            let shadow = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: [CGColor(gray: 0, alpha: 0.5), CGColor(gray: 0, alpha: 0)] as CFArray, locations: [0, 1])!
+            let start = CGPoint(x: size.width * 0.45, y: size.height / 2)
+            context.drawLinearGradient(
+                shadow, start: start, end: CGPoint(x: start.x + size.width * 0.05, y: start.y - size.width * 0.025),
+                options: .drawsBeforeStartLocation)
         }
         return context.makeImage()!
     }

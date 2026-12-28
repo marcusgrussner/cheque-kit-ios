@@ -26,6 +26,20 @@ struct ChequeViewTests {
         #expect(ChequeView.issues(of: square, after: nil) == [.chequeNotFound])
     }
 
+    @Test("Takes corners that would cut off a part of the cheque for no cheque", arguments: [(60, false), (200, true)])
+    func rejectsSkewedCorners(inset: CGFloat, isRejected: Bool) {
+        // GIVEN
+        let whole = ChequeView.make().corners
+        let corners = ChequeCorners(
+            topLeft: whole.topLeft, topRight: whole.topRight, bottomRight: whole.bottomRight,
+            bottomLeft: CGPoint(x: whole.bottomLeft.x + inset, y: whole.bottomLeft.y))
+        let view = ChequeView(
+            corners: corners, frameSize: CGSize(width: 2000, height: 1125), brightness: 200, time: 0)
+
+        // WHEN / THEN
+        #expect(ChequeView.issues(of: view, after: nil) == (isRejected ? [.chequeNotFound] : []))
+    }
+
     @Test("Asks to come closer when the cheque fills too little of the frame")
     func reportsFarCheque() {
         #expect(ChequeView.issues(of: .make(width: 1100), after: nil) == [.tooFar])
