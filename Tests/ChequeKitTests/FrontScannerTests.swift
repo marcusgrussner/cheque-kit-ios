@@ -236,8 +236,10 @@ struct FrontScannerTests {
         #expect(try await scan.task.value.reading == specimen)
     }
 
-    @Test("Goes back to the frames when the photo has an issue")
-    func startsOverAfterPhotoWithIssue() async throws {
+    @Test(
+        "Goes back to the frames when the photo has an issue",
+        arguments: [SteppedView.darkWidth, SteppedView.softWidth])
+    func startsOverAfterPhotoWithIssue(photoWidth: Int) async throws {
         // GIVEN
         var scan = await Scan.started()
         let specimen = try Self.specimen()
@@ -245,12 +247,28 @@ struct FrontScannerTests {
 
         // WHEN
         await scan.source.waitUntilPhotoRequested()
-        scan.source.finishPhoto(with: .success(SteppedFrameReading.frame(SteppedView.darkWidth)))
+        scan.source.finishPhoto(with: .success(SteppedFrameReading.frame(photoWidth)))
         await scan.agree(on: specimen)
         await scan.takePhoto(reading: .success(specimen))
 
         // THEN
         #expect(try await scan.task.value.image.width == Self.chequeWidth(inPhoto: Self.photoWidth))
+    }
+
+    @Test("Reads a frame softer than a photo may be")
+    func readsSoftFrame() async throws {
+        // GIVEN
+        var scan = await Scan.started()
+        let specimen = try Self.specimen()
+
+        // WHEN
+        scan.source.send(SteppedFrameReading.frame(SteppedView.softWidth))
+
+        // THEN
+        #expect(await scan.started.next() == SteppedView.softWidth)
+        scan.reading.finish(with: .success(specimen))
+        scan.task.cancel()
+        await #expect(throws: CancellationError.self) { try await scan.task.value }
     }
 
     @Test("Reports the issues of its frames")

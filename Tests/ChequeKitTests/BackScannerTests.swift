@@ -36,7 +36,7 @@ struct BackScannerTests {
     }
 
     // A photo taken too early would leave the frames after it unseen, and the test would never end.
-    @Test("Starts waiting again after a frame with an issue", arguments: [Sight.dark, .front, .none, .away])
+    @Test("Starts waiting again after a frame with an issue", arguments: [Sight.dark, .front, .none, .away, .blurred])
     func startsOverAfterIssue(sight: Sight) async throws {
         // GIVEN
         let scan = await Scan.started()
@@ -67,7 +67,7 @@ struct BackScannerTests {
         #expect(try await scan.task.value.width == Scan.cropWidth)
     }
 
-    @Test("Goes back to the frames when the photo has an issue", arguments: [Sight.dark, .front, .none])
+    @Test("Goes back to the frames when the photo has an issue", arguments: [Sight.dark, .front, .none, .soft])
     func startsOverAfterRejectedPhoto(sight: Sight) async throws {
         // GIVEN
         let scan = await Scan.started()
@@ -132,7 +132,9 @@ struct BackScannerTests {
     /// What a frame or photo shows. The width of the image tells it.
     enum Sight: Int {
         case back = 1
-        case away, front, dark, none
+        case away, front, dark, none, blurred
+        /// Sharp enough for a frame, but not for a photo.
+        case soft
 
         func view(at time: TimeInterval) -> ChequeView? {
             switch self {
@@ -144,6 +146,8 @@ struct BackScannerTests {
                 return view
             case .dark: return .make(left: 100, brightness: 40, time: time)
             case .none: return nil
+            case .blurred: return .make(left: 100, edgeWidth: 7, time: time)
+            case .soft: return .make(left: 100, edgeWidth: 6.3, time: time)
             }
         }
     }

@@ -46,11 +46,12 @@ struct BackScanner: Sendable {
     ) async throws -> CGImage {
         let signature = SideSignature(front)
         let view: @Sendable (SourceFrame) throws -> ChequeView? = { [view] in try view($0, signature) }
-        let monitor = QualityMonitor(view: view, report: report)
+        let monitor = QualityMonitor(edgeWidth: EdgeWidth.Limits.back.frame, view: view, report: report)
         return try await PhotoScan.run(
             from: source, ready: { try await Self.waitUntilStill($0, monitor: monitor) },
             accept: { photo, _ in
-                guard ChequeView.hasNoIssues(inPhoto: photo, view: view) else { return nil }
+                guard ChequeView.hasNoIssues(inPhoto: photo, edgeWidth: EdgeWidth.Limits.back.photo, view: view)
+                else { return nil }
                 return (try? crop(photo)) ?? nil
             })
     }
@@ -76,15 +77,5 @@ struct BackScanner: Sendable {
             if frame.time - first.time >= stillTime { return () }
         }
         return nil
-    }
-}
-
-extension ChequeView {
-    /// Finds the cheque in a frame and tells whether it still shows its front.
-    init?(in frame: SourceFrame, comparedWithFront front: SideSignature) throws {
-        guard let view = try ChequeView(in: frame) else { return nil }
-        self = view
-        showsFront = front.matches(
-            SideSignature(try PerspectiveCorrector.corrected(frame.image, corners: view.corners)))
     }
 }

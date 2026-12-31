@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Checks the frames of a scan for quality issues, and reports the issues each time they change.
@@ -13,6 +14,7 @@ actor QualityMonitor {
     static let movementTime: TimeInterval = 0.1
 
     private let guidingOnly: Set<QualityIssue>
+    private let largestEdgeWidth: CGFloat
     /// Finds the cheque in a frame, if there is one.
     private let view: @Sendable (SourceFrame) throws -> ChequeView?
     private let report: @Sendable (Set<QualityIssue>) async -> Void
@@ -29,14 +31,17 @@ actor QualityMonitor {
     ///
     /// - Parameters:
     ///   - guidingOnly: The issues that are reported but do not hold the scan back.
+    ///   - largestEdgeWidth: The widest the edges of the cheque may be in a frame.
     ///   - view: Finds the cheque in a frame.
     ///   - report: Receives the issues each time they change, starting from none. The next frame waits for it.
     init(
         guidingOnly: Set<QualityIssue> = [],
+        edgeWidth largestEdgeWidth: CGFloat,
         view: @escaping @Sendable (SourceFrame) throws -> ChequeView?,
         report: @escaping @Sendable (Set<QualityIssue>) async -> Void
     ) {
         self.guidingOnly = guidingOnly
+        self.largestEdgeWidth = largestEdgeWidth
         self.view = view
         self.report = report
     }
@@ -72,13 +77,13 @@ actor QualityMonitor {
         guard let found, let reference else {
             self.reference = found
             isMoving = false
-            return ChequeView.issues(of: found, after: nil)
+            return ChequeView.issues(of: found, after: nil, edgeWidth: largestEdgeWidth)
         }
         guard found.time - reference.time >= Self.movementTime else {
-            let issues = ChequeView.issues(of: found, after: nil)
+            let issues = ChequeView.issues(of: found, after: nil, edgeWidth: largestEdgeWidth)
             return isMoving ? issues.union([.moving]) : issues
         }
-        let issues = ChequeView.issues(of: found, after: reference)
+        let issues = ChequeView.issues(of: found, after: reference, edgeWidth: largestEdgeWidth)
         self.reference = found
         isMoving = issues.contains(.moving)
         return issues
