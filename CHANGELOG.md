@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `ChequeReader` finds a cheque on a light table or under a shadow, where its edges barely show: it looks for a sheet of paper instead of four straight edges. On the simulator it still looks for the edges, as Vision's document detector does not work there.
 - `ChequeReader` reads blurred photos, dim photos and photos with fewer pixels than before. When it cannot tell the bars of the CMC-7 line apart, it matches whole characters against the shapes of the font, and accepts only a clear match that passes its check digits.
 - `ChequeReader` reads faster: its skew search rotates only the bottom quarter of the cheque, converted to grey once, instead of the whole cheque in colour. On real cheques, a reading that finds no line takes about a fifth of the time, and a successful one about a third.
 

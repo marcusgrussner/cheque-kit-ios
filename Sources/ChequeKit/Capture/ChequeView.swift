@@ -53,9 +53,15 @@ extension ChequeView {
     /// changes that.
     static let shapes: ClosedRange<CGFloat> = 1.9...2.9
 
+    /// How far from parallel two opposite sides may be, in degrees.
+    ///
+    /// Under a shadow on a light table, Vision can place a corner well inside the cheque, which would cut off a part of
+    /// it. Its sides were then 9 or more degrees from parallel, against 5 at most around whole cheques held by hand.
+    static let largestSkew: CGFloat = 7
+
     /// How close to the edge of the frame a corner may be, as a part of the frame's width.
     ///
-    /// Vision places the corners of a cheque that runs out of the frame about 0.01 inside it, not at its edge.
+    /// Vision places a corner of a cheque that runs out of the frame at its edge, or up to 0.01 inside it.
     static let edgeMargin: CGFloat = 0.02
 
     /// The brightness a cheque may have. Frames of real cheques that could be read had 116 to 218.
@@ -79,7 +85,7 @@ extension ChequeView {
         // A cheque that runs out of the frame does not show its own shape, so its place is checked before its shape.
         if view.fill >= smallestFill, view.reachesEdge {
             issues.insert(.cutOff)
-        } else if !shapes.contains(view.shape) {
+        } else if !shapes.contains(view.shape) || view.skew > largestSkew {
             return [.chequeNotFound]
         } else if view.fill < smallestFill {
             issues.insert(.tooFar)
@@ -120,6 +126,14 @@ extension ChequeView {
         let left = Self.distance(corners.topLeft, corners.bottomLeft)
         let right = Self.distance(corners.topRight, corners.bottomRight)
         return width / ((left + right) / 2)
+    }
+
+    /// How far from parallel the opposite sides are, in degrees: the larger of the two pairs.
+    private var skew: CGFloat {
+        func angle(_ start: CGPoint, _ end: CGPoint) -> CGFloat { atan2(end.y - start.y, end.x - start.x) }
+        let lengthwise = angle(corners.topLeft, corners.topRight) - angle(corners.bottomLeft, corners.bottomRight)
+        let crosswise = angle(corners.bottomLeft, corners.topLeft) - angle(corners.bottomRight, corners.topRight)
+        return max(abs(lengthwise), abs(crosswise)) * 180 / .pi
     }
 
     private var reachesEdge: Bool {
