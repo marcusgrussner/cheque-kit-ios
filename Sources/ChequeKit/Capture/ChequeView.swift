@@ -11,19 +11,33 @@ struct ChequeView: Sendable {
     let time: TimeInterval
     /// Whether the cheque shows its front while its back is wanted.
     var showsFront = false
+    /// How wide the edges of the print and the writing are, from ``EdgeWidth``, or `nil` when another issue left it
+    /// unmeasured.
+    var edgeWidth: CGFloat?
 }
 
 extension ChequeView {
-    /// Finds the cheque in a frame.
+    /// Finds the cheque in a frame. It is `nil` when the frame shows no document that could be one.
     ///
-    /// - Returns: The view of the cheque, or `nil` when the frame shows no rectangle that could be one.
-    /// - Throws: The error of Vision when the frame cannot be processed.
-    init?(in frame: SourceFrame) throws {
+    /// The edges are measured only when nothing else is wrong with the view: a cheque that is far or dark would look
+    /// blurred too, and the user can only change one thing at a time.
+    ///
+    /// - Parameters:
+    ///   - frame: The frame.
+    ///   - front: The front of the cheque, when its back is wanted.
+    /// - Throws: The error of Vision or Core Image when the frame cannot be processed.
+    init?(in frame: SourceFrame, comparedWithFront front: SideSignature? = nil) throws {
         guard let corners = try ChequeDetector.corners(in: frame.image) else { return nil }
         self.corners = corners
         frameSize = CGSize(width: frame.image.width, height: frame.image.height)
         brightness = Self.brightness(of: frame.image, inside: corners)
         time = frame.time
+
+        let isGood = Self.issues(of: self, after: nil, edgeWidth: .infinity).isEmpty
+        guard front != nil || isGood else { return }
+        let cheque = try PerspectiveCorrector.corrected(frame.image, corners: corners)
+        if let front { showsFront = front.matches(SideSignature(cheque)) }
+        if isGood, !showsFront { edgeWidth = EdgeWidth.measure(in: cheque) }
     }
 
     /// The median grey of points spread evenly over the cheque, taken from a small copy of the frame.
@@ -78,8 +92,11 @@ extension ChequeView {
     /// - Parameters:
     ///   - view: The cheque in the frame, or `nil` when there is none.
     ///   - previous: The cheque in the frame before it, to tell whether it moves, or `nil` when there is none.
+    ///   - largestEdgeWidth: The widest its edges may be, from ``EdgeWidth/Limits``.
     /// - Returns: The issues, or an empty set when the view is good enough.
-    static func issues(of view: ChequeView?, after previous: ChequeView?) -> Set<QualityIssue> {
+    static func issues(
+        of view: ChequeView?, after previous: ChequeView?, edgeWidth largestEdgeWidth: CGFloat
+    ) -> Set<QualityIssue> {
         guard let view else { return [.chequeNotFound] }
         var issues: Set<QualityIssue> = []
         // A cheque that runs out of the frame does not show its own shape, so its place is checked before its shape.
@@ -93,6 +110,7 @@ extension ChequeView {
         if view.brightness < brightnesses.lowerBound { issues.insert(.tooDark) }
         if view.brightness > brightnesses.upperBound { issues.insert(.tooBright) }
         if view.showsFront { issues.insert(.notTurnedOver) }
+        if let edgeWidth = view.edgeWidth, edgeWidth > largestEdgeWidth { issues.insert(.blurred) }
         if let previous, view.speed(since: previous) > highestSpeed { issues.insert(.moving) }
         return issues
     }
@@ -101,11 +119,15 @@ extension ChequeView {
     ///
     /// - Parameters:
     ///   - photo: The photo.
+    ///   - largestEdgeWidth: The widest the edges of the cheque may be.
     ///   - find: Finds the cheque in it.
     /// - Returns: Whether the photo has no issue; `false` when it cannot be processed.
-    static func hasNoIssues(inPhoto photo: CGImage, view find: (SourceFrame) throws -> ChequeView?) -> Bool {
+    static func hasNoIssues(
+        inPhoto photo: CGImage, edgeWidth largestEdgeWidth: CGFloat, view find: (SourceFrame) throws -> ChequeView?
+    ) -> Bool {
         do {
-            return issues(of: try find(SourceFrame(image: photo, interruptions: 0, time: 0)), after: nil).isEmpty
+            let view = try find(SourceFrame(image: photo, interruptions: 0, time: 0))
+            return issues(of: view, after: nil, edgeWidth: largestEdgeWidth).isEmpty
         } catch {
             return false
         }

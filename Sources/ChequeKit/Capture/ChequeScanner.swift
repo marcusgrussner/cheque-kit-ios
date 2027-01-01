@@ -110,8 +110,8 @@
         /// goes on by itself afterwards, with two new frames to agree. There is no time limit: cancel the task to end the
         /// scan. A cancelled scan ends once the frame or photo in progress is done, and only then can another start.
         ///
-        /// The scan also waits while the cheque is cut off, too far, too dark or too bright, even if its line could be
-        /// read, so that the rest of the image can be read too. Tell the user what to change through `report`.
+        /// The scan also waits while the cheque is cut off, too far, too dark, too bright or blurred, even if its line
+        /// could be read, so that the rest of the image can be read too. Tell the user what to change through `report`.
         ///
         /// - Parameter report: Receives the quality issues of what the camera sees each time they change, starting from
         ///   none; an empty set means that they are gone. The scan waits for it, so it should return soon.
@@ -126,9 +126,11 @@
 
         /// Starts the camera and scans the back of a cheque, then stops the camera.
         ///
-        /// The scan waits until the cheque is turned over, whole, close, lit and still for about half a second, then
-        /// takes a photo and returns it only when it shows no quality issue either. The camera plays its shutter sound
-        /// for each photo. When the scan fails, it can be repeated with the same `front`.
+        /// The scan waits until the cheque is turned over, whole, close, lit, sharp and still for about half a second,
+        /// then takes a photo and returns it only when it shows no quality issue either. The camera plays its shutter
+        /// sound for each photo. When the scan fails, it can be repeated with the same `front`.
+        ///
+        /// A back with nothing printed or written on it looks the same as a blurred one, so it is never accepted.
         ///
         /// Nothing on the back tells whose it is: the scan checks that it does not look like the front, but cannot tell
         /// the back of another cheque.

@@ -97,6 +97,7 @@ struct CameraScanView: View {
         if issues.contains(.tooDark) { return "Find more light." }
         if issues.contains(.tooBright) { return "Find a place with less light." }
         if issues.contains(.moving) { return "Hold the phone still." }
+        if issues.contains(.blurred) { return "The picture is blurred. Move back a little." }
         // Without a cheque in view, the instruction says what to do.
         return nil
     }

@@ -1,3 +1,4 @@
+import Accelerate
 import CoreGraphics
 
 /// A grey copy of an image for finding the CMC-7 line: one byte per pixel, from 0 (black) to 255 (white), rows from
@@ -29,6 +30,32 @@ struct GreyImage {
     /// The grey of the pixel at `x`, `y`, or of the nearest pixel when it is outside the image.
     func grey(x: Int, y: Int) -> Int {
         Int(pixels[min(max(y, 0), height - 1) * width + min(max(x, 0), width - 1)])
+    }
+
+    /// The greys, row by row, each averaged with its neighbours to even out noise.
+    func smoothed() -> [Float] {
+        var bytes = pixels
+        var greys = [Float](repeating: 0, count: pixels.count)
+        var smoothed = greys
+        let kernel: [Float] = [1, 2, 1, 2, 4, 2, 1, 2, 1].map { $0 / 16 }
+        bytes.withUnsafeMutableBytes { bytes in
+            greys.withUnsafeMutableBytes { greys in
+                smoothed.withUnsafeMutableBytes { smoothed in
+                    func buffer(_ memory: UnsafeMutableRawBufferPointer, bytesPerPixel: Int) -> vImage_Buffer {
+                        vImage_Buffer(
+                            data: memory.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width),
+                            rowBytes: width * bytesPerPixel)
+                    }
+                    var source = buffer(bytes, bytesPerPixel: 1)
+                    var middle = buffer(greys, bytesPerPixel: 4)
+                    var result = buffer(smoothed, bytesPerPixel: 4)
+                    vImageConvert_Planar8toPlanarF(&source, &middle, 255, 0, vImage_Flags(kvImageNoFlags))
+                    vImageConvolve_PlanarF(
+                        &middle, &result, nil, 0, 0, kernel, 3, 3, 0, vImage_Flags(kvImageEdgeExtend))
+                }
+            }
+        }
+        return smoothed
     }
 
     /// The rows of the CMC-7 line: the lowest run of rows that look like printed text, or `nil` when there is none.

@@ -97,7 +97,7 @@ struct QualityMonitorTests {
         let reports = Reports()
         // The width of a frame tells which sight it shows.
         let monitor = QualityMonitor(
-            guidingOnly: guidingOnly,
+            guidingOnly: guidingOnly, edgeWidth: 5,
             view: { try sights[$0.image.width - 1].view(at: $0.time) }, report: { await reports.add($0) })
         var verdicts: [Bool] = []
         for index in sights.indices {

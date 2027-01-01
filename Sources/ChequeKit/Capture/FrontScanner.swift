@@ -9,8 +9,8 @@ import CoreGraphics
 /// A frame or photo with a quality issue that holds the scan back is not read at all: its line might be readable, but
 /// the host app also needs an image in which a person can read the rest.
 struct FrontScanner: Sendable {
-    /// The issues that guide the user without holding the scan back. A frame smeared by movement cannot be read anyway,
-    /// so one that can be read is good enough.
+    /// The issues that guide the user without holding the scan back. Movement matters only when it smears the frame, and
+    /// a smeared frame is blurred, which does hold the scan back.
     static let guidingOnly: Set<QualityIssue> = [.moving]
 
     private let view: @Sendable (SourceFrame) throws -> ChequeView?
@@ -42,7 +42,8 @@ struct FrontScanner: Sendable {
         from source: some PhotoSource,
         reportingIssues report: @escaping @Sendable (Set<QualityIssue>) async -> Void = { _ in }
     ) async throws -> ChequeReader.ReadCheque {
-        let monitor = QualityMonitor(guidingOnly: Self.guidingOnly, view: view, report: report)
+        let monitor = QualityMonitor(
+            guidingOnly: Self.guidingOnly, edgeWidth: EdgeWidth.Limits.front.frame, view: view, report: report)
         let frameReader = FrameReader(
             read: { [read] in try await read($0).reading }, isWorthReading: { await monitor.check($0) })
         return try await PhotoScan.run(
@@ -56,7 +57,8 @@ struct FrontScanner: Sendable {
     ///   reading than `agreed`.
     private func cheque(in photo: CGImage, matching agreed: CMC7Reading) async -> ChequeReader.ReadCheque? {
         // The light can change after the frames agreed, and the cheque can move.
-        guard ChequeView.hasNoIssues(inPhoto: photo, view: view), let cheque = try? await read(photo),
+        guard ChequeView.hasNoIssues(inPhoto: photo, edgeWidth: EdgeWidth.Limits.front.photo, view: view),
+            let cheque = try? await read(photo),
             cheque.reading == agreed
         else { return nil }
         return cheque
